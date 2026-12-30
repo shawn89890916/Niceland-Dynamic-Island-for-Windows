@@ -17,6 +17,7 @@ mod motion;
 mod notices;
 mod options;
 mod placement;
+mod player;
 mod plugins;
 mod pointer;
 mod screen;
@@ -106,6 +107,7 @@ fn menu(
         let watch = services.watch;
         AppendMenuW(clock, available, 22, w!("启动 / 重新开始秒表"))?;
         AppendMenuW(clock, MF_SEPARATOR, 0, PCWSTR::null())?;
+        AppendMenuW(clock, available, 136, w!("自定义时长或结束时刻…"))?;
         for (index, (label, _)) in timer::PRESETS.iter().enumerate() {
             AppendMenuW(
                 clock,
@@ -496,6 +498,7 @@ fn run() -> Result<()> {
         }
         gfx.render(Motion::new(Mode::Timer).frame(0.), &a.data)?;
         let clock = Instant::now();
+        let mut timer_input: Option<std::sync::mpsc::Receiver<Option<String>>> = None;
         let mut services = live::Live::new(&mut a, &mut gfx);
         let drag_test = std::env::args().any(|a| a == "--verify-drag");
         let trace = drag_test || std::env::args().any(|a| a == "--verify");
@@ -598,6 +601,18 @@ fn run() -> Result<()> {
             }
             let input_start = Instant::now();
             a.advance_live(clock.elapsed().as_secs_f64());
+            if let Some(rx) = &timer_input {
+                match rx.try_recv() {
+                    Ok(val) => {
+                        timer_input = None;
+                        if let Some(n) = val.and_then(|s| s.parse().ok()) {
+                            services.custom_timer(n, &mut a, &mut gfx);
+                        }
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => timer_input = None,
+                    _ => {}
+                }
+            }
             services.poll(&mut a, &mut gfx);
             if let Some(feed) = &mut agent_feed {
                 feed.poll(&mut a, services.enabled);
@@ -900,6 +915,67 @@ fn run() -> Result<()> {
                     }
                     WM_RBUTTONUP => {
                         let _ = SetCursor(LoadCursorW(None, IDC_ARROW).ok());
+                        if a.motion.target == Mode::Clipboard
+                            && msg.lParam.0 as u32 != WM_RBUTTONUP
+                            && let Some(i) = tools::Tools::hit(
+                                Mode::Clipboard,
+                                x,
+                                y - TOP - a.data.toolbar * 20.,
+                            )
+                            && let Some(c) = a.data.tools.clips.get(a.data.tools.scroll[0] + i)
+                            && c.fmt != clips::TEXT
+                        {
+                            let actions = CreatePopupMenu()?;
+                            AppendMenuW(
+                                actions,
+                                MF_STRING,
+                                1,
+                                if c.files.is_empty() {
+                                    w!("打开图片")
+                                } else {
+                                    w!("打开首个文件")
+                                },
+                            )?;
+                            AppendMenuW(actions, MF_STRING, 2, w!("加入暂存架"))?;
+                            let _ = SetForegroundWindow(hwnd);
+                            let choice = TrackPopupMenu(
+                                actions,
+                                TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON,
+                                pointer.x,
+                                pointer.y,
+                                None,
+                                hwnd,
+                                None,
+                            )
+                            .0;
+                            DestroyMenu(actions)?;
+                            if choice != 0 {
+                                if let Some(paths) = c.keep() {
+                                    if choice == 2 {
+                                        let now = a.wall();
+                                        a.data.tools.add(paths, now);
+                                        a.set(Mode::Shelf);
+                                    } else if let Some(path) = paths.first()
+                                        && windows::Win32::UI::Shell::ShellExecuteW(
+                                            None,
+                                            w!("open"),
+                                            &HSTRING::from(path.as_os_str()),
+                                            None,
+                                            None,
+                                            SW_SHOWNORMAL,
+                                        )
+                                        .0 as isize
+                                            <= 32
+                                    {
+                                        a.data.tools.flash = "无法打开文件";
+                                    }
+                                } else {
+                                    a.data.tools.flash = "图片导出失败";
+                                }
+                                a.dirty = true;
+                            }
+                            continue;
+                        }
                         let id = menu(hwnd, pointer, &a, &pos, &services, &feed, &plugins)?;
                         hidden = false;
                         pointer::set(false);
@@ -942,6 +1018,11 @@ fn run() -> Result<()> {
                                         TITLE,
                                         MB_OK,
                                     );
+                                }
+                            }
+                            136 => {
+                                if timer_input.is_none() {
+                                    timer_input = Some(editor::open(Mode::Timer, String::new()));
                                 }
                             }
                             134 => {

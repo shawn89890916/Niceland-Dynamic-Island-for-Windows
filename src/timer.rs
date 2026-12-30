@@ -22,11 +22,52 @@ pub const PRESETS: [(&str, &str); 6] = [
     ("15 分钟", "count:900"),
     ("25 分钟", "count:1500"),
 ];
+pub fn custom(input: &str, now: chrono::NaiveTime) -> Option<u32> {
+    use chrono::Timelike;
+    let raw = input.trim();
+    if let Some((h, m)) = raw.split_once(':') {
+        if m.len() != 2 || h.len() > 2 {
+            return None;
+        }
+        let end = chrono::NaiveTime::from_hms_opt(h.parse().ok()?, m.parse().ok()?, 0)?;
+        let delta =
+            (end.num_seconds_from_midnight() + 86400 - now.num_seconds_from_midnight()) % 86400;
+        return Some(if delta == 0 { 86400 } else { delta });
+    }
+    let minutes = raw.parse::<u32>().ok()?;
+    (1..=1440).contains(&minutes).then(|| minutes * 60)
+}
+#[test]
+fn custom_timer_editor_roundtrip() {
+    let result = crate::editor::open(crate::motion::Mode::Timer, "125".to_string())
+        .recv_timeout(Duration::from_secs(4))
+        .unwrap();
+    assert_eq!(result.as_deref(), Some("7500"));
+    let mut state = State::default();
+    state.step(0., "count:7500");
+    state.step(0.5, "pause");
+    assert_eq!(state.seconds, 7499.5);
+    assert!(!state.running);
+}
+#[test]
+fn deadline_across_midnight() {
+    let now = chrono::NaiveTime::from_hms_opt(23, 58, 30).unwrap();
+    for (input, expected) in [
+        ("00:02", Some(210)),
+        ("120", Some(7200)),
+        ("24:01", None),
+        ("0", None),
+        ("1441", None),
+        ("13:60", None),
+    ] {
+        assert_eq!(custom(input, now), expected);
+    }
+}
 fn duration(cmd: &str) -> Option<u32> {
     cmd.strip_prefix("count:")?
         .parse::<u32>()
         .ok()
-        .filter(|v| (1..=5999).contains(v))
+        .filter(|v| (1..=86400).contains(v))
 }
 impl State {
     pub fn expired(self) -> bool {
@@ -120,7 +161,7 @@ fn decode(line: &str, seq: usize) -> Option<State> {
     let seconds = fields.next()?.parse::<f64>().ok()?;
     let lap = fields.next()?.parse::<f64>().ok()?;
     if fields.next().is_some()
-        || total > 5999
+        || total > 86400
         || (!active && (running || total > 0 || seconds != 0.))
         || (total > 0 && (seconds > total as f64 || running && seconds == 0. || lap != -1.))
         || (lap != -1. && (lap < 0. || lap > seconds))
@@ -135,12 +176,12 @@ fn decode(line: &str, seq: usize) -> Option<State> {
         lap: (lap >= 0.).then_some(lap),
     })
 }
-pub fn spawn(exe: std::path::PathBuf) -> (SyncSender<&'static str>, Receiver<State>) {
-    let (tx, rx) = sync_channel(16);
+pub fn spawn(exe: std::path::PathBuf) -> (SyncSender<String>, Receiver<State>) {
+    let (tx, rx) = sync_channel::<String>(16);
     let (update, states) = channel();
     thread::spawn(move || {
         while let Ok(mut command) = rx.recv() {
-            if command != "start" && duration(command).is_none() {
+            if command != "start" && duration(&command).is_none() {
                 continue;
             }
             let Ok(mut child) = Command::new(&exe)
@@ -183,7 +224,7 @@ pub fn spawn(exe: std::path::PathBuf) -> (SyncSender<&'static str>, Receiver<Sta
                 if command == "test-disconnect" {
                     let _ = child.kill();
                     let _ = child.wait();
-                    command = "read";
+                    command = "read".into();
                 }
                 // After a failed reply the pipe is discarded for this session.
                 // One outstanding request per process keeps late replies isolated.
@@ -200,7 +241,7 @@ pub fn spawn(exe: std::path::PathBuf) -> (SyncSender<&'static str>, Receiver<Sta
                         let _ = child.kill();
                         local = true;
                     }
-                    state.step((now - last).as_secs_f64(), command);
+                    state.step((now - last).as_secs_f64(), &command);
                 }
                 last = now;
                 if !state.active || update.send(state).is_err() {
@@ -213,7 +254,7 @@ pub fn spawn(exe: std::path::PathBuf) -> (SyncSender<&'static str>, Receiver<Sta
                 };
                 command = match rx.recv_timeout(wait) {
                     Ok(c) => c,
-                    Err(RecvTimeoutError::Timeout) => "read",
+                    Err(RecvTimeoutError::Timeout) => "read".into(),
                     Err(_) => break,
                 };
             }
@@ -271,31 +312,31 @@ fn plugin_roundtrip() {
             .join("target/release/IslandMotion.exe"),
     );
     let read = || rx.recv_timeout(Duration::from_secs(4)).unwrap();
-    cmd.send("start").unwrap();
+    cmd.send("start".into()).unwrap();
     assert!(read().running);
     std::thread::sleep(Duration::from_millis(34));
-    cmd.send("lap").unwrap();
+    cmd.send("lap".into()).unwrap();
     let lap = read().lap.unwrap();
     assert!(lap > 0.);
-    cmd.send("pause").unwrap();
+    cmd.send("pause".into()).unwrap();
     let t = read();
     assert!(!t.running);
     assert_eq!(read(), t);
-    cmd.send("stop").unwrap();
+    cmd.send("stop".into()).unwrap();
     assert_eq!(read(), State::default());
-    cmd.send("count:1").unwrap();
+    cmd.send("count:1".into()).unwrap();
     assert_eq!(read().total, 1);
     let deadline = Instant::now() + Duration::from_secs(3);
     while !read().expired() {
         assert!(Instant::now() < deadline);
     }
-    cmd.send("count:300").unwrap();
+    cmd.send("count:300".into()).unwrap();
     assert_eq!(read().total, 300);
-    cmd.send("test-disconnect").unwrap();
+    cmd.send("test-disconnect".into()).unwrap();
     let restored = read();
     assert!(restored.running && restored.total == 300 && restored.seconds > 295.);
-    cmd.send("pause").unwrap();
+    cmd.send("pause".into()).unwrap();
     assert!(!read().running);
-    cmd.send("lap").unwrap();
+    cmd.send("lap".into()).unwrap();
     assert_eq!(read(), State::default());
 }

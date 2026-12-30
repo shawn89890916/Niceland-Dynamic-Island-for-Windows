@@ -137,14 +137,14 @@ fn brightness(s: &IWbemServices, value: Option<f32>) -> Result<f32> {
     Ok(u16::try_from(&val)?.min(100) as f32 / 100.)
 }
 struct Channel {
-    tx: Sender<(u64, f32)>,
+    tx: Sender<(u64, Option<f32>)>,
     rx: Receiver<(u64, Option<f32>)>,
     sequence: u64,
     level: Option<f32>,
 }
 impl Channel {
     fn new(light: bool) -> Self {
-        let (tx, requests) = channel();
+        let (tx, requests) = channel::<(u64, Option<f32>)>();
         let (report, rx) = channel();
         std::thread::spawn(move || {
             if unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_err() {
@@ -179,9 +179,19 @@ impl Channel {
                 };
                 next = match requests.recv_timeout(Duration::from_millis(delay)) {
                     Ok(cmd) => {
-                        let (id, v) = requests.try_iter().last().unwrap_or(cmd);
+                        let (id, v) = cmd;
                         seq = id;
-                        Some(v)
+                        if v.is_none()
+                            && !light
+                            && let Ok(device) = endpoint()
+                        {
+                            unsafe {
+                                if let Ok(current) = device.GetMute() {
+                                    let _ = device.SetMute(!current.as_bool(), std::ptr::null());
+                                }
+                            }
+                        }
+                        v
                     }
                     Err(RecvTimeoutError::Timeout) => None,
                     Err(_) => break,
@@ -220,6 +230,11 @@ impl Levels {
             }
         }
     }
+    pub fn mute(&mut self) {
+        let c = &mut self.0[0];
+        c.sequence += 1;
+        let _ = c.tx.send((c.sequence, None));
+    }
     pub fn request(&mut self, a: &mut App, m: Mode, change: f32, absolute: Option<f32>) {
         let c = &mut self.0[usize::from(m == Mode::Light)];
         let Some(base) = c.level else { return };
@@ -227,7 +242,7 @@ impl Levels {
         if v != base {
             c.sequence += 1;
             c.level = Some(v);
-            let _ = c.tx.send((c.sequence, v));
+            let _ = c.tx.send((c.sequence, Some(v)));
         }
         show(a, m, v);
     }

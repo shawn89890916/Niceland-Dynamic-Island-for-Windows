@@ -36,7 +36,12 @@ unsafe fn dialog(mode: Mode, initial: &str) -> Result<Option<String>> {
             ..Default::default()
         };
         RegisterClassW(&class);
+        let timer = mode == Mode::Timer;
         let (title, hint) = match mode {
+            Mode::Timer => (
+                "自定义倒计时",
+                "输入分钟数（1–1440）或结束时刻（如 18:30）。已过的时刻按次日计算。",
+            ),
             Mode::Memo => (
                 "灵动速记",
                 "每行一条，支持 #标签 和 - [ ] 待办。可直接粘贴 Markdown。",
@@ -58,9 +63,9 @@ unsafe fn dialog(mode: Mode, initial: &str) -> Result<Option<String>> {
             &HSTRING::from(title),
             WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
             (GetSystemMetrics(SM_CXSCREEN) - q(570)) / 2,
-            (GetSystemMetrics(SM_CYSCREEN) - q(402)) / 2,
+            (GetSystemMetrics(SM_CYSCREEN) - q(if timer { 190 } else { 402 })) / 2,
             q(570),
-            q(402),
+            q(if timer { 190 } else { 402 }),
             None,
             None,
             Some(instance),
@@ -124,25 +129,38 @@ unsafe fn dialog(mode: Mode, initial: &str) -> Result<Option<String>> {
         let edit = add(
             w!("EDIT"),
             &initial.replace('\n', "\r\n"),
-            WS_TABSTOP
-                | WS_VSCROLL
-                | WS_BORDER
-                | WINDOW_STYLE((ES_MULTILINE | ES_WANTRETURN | ES_AUTOVSCROLL) as u32),
+            if timer {
+                WS_TABSTOP | WS_BORDER
+            } else {
+                WS_TABSTOP
+                    | WS_VSCROLL
+                    | WS_BORDER
+                    | WINDOW_STYLE((ES_MULTILINE | ES_WANTRETURN | ES_AUTOVSCROLL) as u32)
+            },
             3,
             18,
             52,
             516,
-            244,
+            if timer { 32 } else { 244 },
         )?;
         SendMessageW(edit, 0x00c5, Some(WPARAM(500000)), None);
-        add(w!("BUTTON"), "取消", WS_TABSTOP, 2, 354, 312, 84, 32)?;
         add(
             w!("BUTTON"),
-            "保存",
+            "取消",
+            WS_TABSTOP,
+            2,
+            354,
+            if timer { 100 } else { 312 },
+            84,
+            32,
+        )?;
+        add(
+            w!("BUTTON"),
+            if timer { "开始" } else { "保存" },
             WS_TABSTOP | WINDOW_STYLE(BS_DEFPUSHBUTTON as u32),
             1,
             450,
-            312,
+            if timer { 100 } else { 312 },
             84,
             32,
         )?;
@@ -161,6 +179,26 @@ unsafe fn dialog(mode: Mode, initial: &str) -> Result<Option<String>> {
                     let mut buffer = vec![0u16; GetWindowTextLengthW(edit) as usize + 1];
                     let n = GetWindowTextW(edit, &mut buffer) as usize;
                     let value = String::from_utf16_lossy(&buffer[..n]).replace("\r\n", "\n");
+                    if timer {
+                        if let Some(seconds) =
+                            crate::timer::custom(&value, chrono::Local::now().time())
+                        {
+                            answer = Some(seconds.to_string());
+                            let _ = DestroyWindow(h);
+                            continue;
+                        }
+                        if cfg!(test) {
+                            let _ = DestroyWindow(h);
+                            continue;
+                        }
+                        let _ = MessageBoxW(
+                            Some(h),
+                            w!("请输入 1 至 1440 的整数分钟，或 00:00 至 23:59 的结束时刻。"),
+                            w!("检查倒计时"),
+                            MB_OK,
+                        );
+                        continue;
+                    }
                     if !daily::Daily::valid(mode, &value) {
                         let _ = MessageBoxW(
                             Some(h),

@@ -948,6 +948,19 @@ mod tests {
             a.data.bands = [0.3, 0.5, 0.8, 0.6, 0.72, 0.5, 0.3];
             g.render(Motion::new(Mode::Panel).frame(1.), &a.data)?;
             std::fs::write("target/apple44.bgra", g.capture()?)?;
+            let mut music = App::new();
+            music.data.track = 0;
+            music.data.playing = false;
+            music.data.play_mix = 1.;
+            music.data.switch_start = -2.;
+            let mut frames = std::fs::File::create("target/pause47.bgra")?;
+            for i in 0..=15 {
+                music.advance(i as f64 / 30.);
+                g.render(Motion::new(Mode::Panel).frame(1.), &music.data)?;
+                let pixels = g.capture()?;
+                std::io::Write::write_all(&mut frames, &pixels)?;
+            }
+            assert!(music.data.play_mix.abs() < 0.01);
             drop(g);
             DestroyWindow(h)?;
         }

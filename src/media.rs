@@ -4,6 +4,7 @@ type Manager = GlobalSystemMediaTransportControlsSessionManager;
 type Session = GlobalSystemMediaTransportControlsSession;
 type Properties = GlobalSystemMediaTransportControlsSessionMediaProperties;
 pub enum Action {
+    Focus,
     Toggle,
     Next,
     Prev,
@@ -11,6 +12,8 @@ pub enum Action {
 }
 #[derive(Default, Clone)]
 pub struct Media {
+    pub controls: [bool; 3],
+    pub source: String,
     pub title: String,
     pub artist: String,
     pub playing: bool,
@@ -73,7 +76,8 @@ fn read(s: &Session, prev: &Media, retries: &mut u8) -> Result<Media> {
             ))
         })
         .unwrap_or_default();
-    if title != prev.title || artist != prev.artist {
+    let source = s.SourceAppUserModelId()?.to_string();
+    if title != prev.title || artist != prev.artist || source != prev.source {
         *retries = 5;
     }
     let pixels = if *retries > 0 {
@@ -86,7 +90,19 @@ fn read(s: &Session, prev: &Media, retries: &mut u8) -> Result<Media> {
     } else {
         None
     };
+    let controls = s.GetPlaybackInfo()?.Controls()?;
     Ok(Media {
+        source,
+        controls: [
+            controls.IsPreviousEnabled()?,
+            controls.IsPlayPauseToggleEnabled()?
+                || if playing {
+                    controls.IsPauseEnabled()?
+                } else {
+                    controls.IsPlayEnabled()?
+                },
+            controls.IsNextEnabled()?,
+        ],
         title,
         artist,
         playing,
@@ -97,7 +113,25 @@ fn read(s: &Session, prev: &Media, retries: &mut u8) -> Result<Media> {
 }
 fn control(s: &Session, act: Action) -> Result<bool> {
     match act {
-        Action::Toggle => s.TryTogglePlayPauseAsync()?.join(),
+        Action::Focus => {
+            crate::player::focus(
+                &s.SourceAppUserModelId()?.to_string(),
+                &s.TryGetMediaPropertiesAsync()?.join()?.Title()?.to_string(),
+            );
+            Ok(true)
+        }
+        Action::Toggle => {
+            let info = s.GetPlaybackInfo()?;
+            if info.Controls()?.IsPlayPauseToggleEnabled()? {
+                s.TryTogglePlayPauseAsync()?.join()
+            } else if info.PlaybackStatus()?
+                == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing
+            {
+                s.TryPauseAsync()?.join()
+            } else {
+                s.TryPlayAsync()?.join()
+            }
+        }
         Action::Next => s.TrySkipNextAsync()?.join(),
         Action::Prev => s.TrySkipPreviousAsync()?.join(),
         Action::Seek(t) => s.TryChangePlaybackPositionAsync((t * 1e7) as i64)?.join(),
@@ -128,7 +162,7 @@ pub fn spawn() -> (SyncSender<Action>, Receiver<Media>) {
                     .as_ref()
                     .ok()
                     .and_then(|s|{
-                    if refresh==0&&tick%3!=0 && !prev.title.is_empty() && let Ok(status)=s.GetPlaybackInfo().and_then(|i|i.PlaybackStatus()) && prev.playing==(status==GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing){return Some(prev.clone());}
+                    if refresh==0&&tick%2!=0 && !prev.title.is_empty() && let Ok(status)=s.GetPlaybackInfo().and_then(|i|i.PlaybackStatus()) && prev.playing==(status==GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing){return Some(prev.clone());}
                     read(s,&prev,&mut retries).ok()
                 })
                     .unwrap_or_default();
@@ -140,9 +174,9 @@ pub fn spawn() -> (SyncSender<Action>, Receiver<Media>) {
                 }
                 let delay = if refresh > 0 {
                     refresh -= 1;
-                    55
+                    32
                 } else {
-                    110
+                    90
                 };
                 match rx.recv_timeout(Duration::from_millis(delay)) {
                     Ok(action) => {

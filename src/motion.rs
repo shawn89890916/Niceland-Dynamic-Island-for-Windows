@@ -517,6 +517,8 @@ pub enum Hit {
     #[default]
     Body,
     Droplet,
+    Mute,
+    Player,
     Previous,
     Play,
     Next,
@@ -524,6 +526,17 @@ pub enum Hit {
     Lap,
     Seek,
     Level,
+}
+#[test]
+fn player_hit_regions() {
+    let k = Panel.zoom();
+    assert_eq!(Hit::at(Panel, CX - 80. * k, TOP + 33. * k), Hit::Player);
+    assert_eq!(Hit::at(Panel, CX, TOP + 18. * k), Hit::Body);
+    assert_eq!(Hit::at(Panel, CX, TOP + 108. * k), Hit::Play);
+    assert_eq!(
+        Hit::at(Volume, Volume.layout().left() + 22., TOP + 26.),
+        Hit::Mute
+    );
 }
 impl Hit {
     pub fn at(mode: Mode, x: f32, y: f32) -> Self {
@@ -534,8 +547,29 @@ impl Hit {
         };
         let local = x - mode.layout().left();
         match mode {
+            Panel
+                if (15. ..=190.).contains(&local)
+                    && (TOP + 14. ..=TOP + 63.).contains(&y)
+                    && ((x - CX).abs() > 26. || y > TOP + 28.) =>
+            {
+                Self::Player
+            }
             Panel if (y - TOP - 108.).abs() <= 16. && (x - CX).abs() <= 17. => Self::Play,
+            Panel
+                if (15. ..=190.).contains(&local)
+                    && (TOP + 14. ..=TOP + 63.).contains(&y)
+                    && ((x - CX).abs() > 26. || y > TOP + 28.) =>
+            {
+                Self::Player
+            }
             Panel if (y - TOP - 108.).abs() <= 14. && (x - CX + 62.).abs() <= 19. => Self::Previous,
+            Panel
+                if (15. ..=190.).contains(&local)
+                    && (TOP + 14. ..=TOP + 63.).contains(&y)
+                    && ((x - CX).abs() > 26. || y > TOP + 28.) =>
+            {
+                Self::Player
+            }
             Panel if (y - TOP - 108.).abs() <= 14. && (x - CX - 62.).abs() <= 19. => Self::Next,
             Panel
                 if (y - TOP - 77.).abs() <= 8.
@@ -545,6 +579,7 @@ impl Hit {
             }
             Timer if (local - 24.).hypot(y - TOP - 23.) <= 17. => Self::Pause,
             Timer if (local - 60.).hypot(y - TOP - 23.) <= 17. => Self::Lap,
+            Volume if (local - 22.).hypot(y - TOP - 26.) <= 12. => Self::Mute,
             Volume | Light
                 if (40. ..=mode.layout().w - 19.).contains(&local)
                     && (y - TOP - 26.).abs() <= 9. =>

@@ -47,14 +47,14 @@ pub struct Live {
     pub levels: crate::levels::Levels,
     commands: SyncSender<Action>,
     media: Receiver<Media>,
-    timer: SyncSender<&'static str>,
+    timer: SyncSender<String>,
     states: Receiver<State>,
     latest: Media,
     pub watch: State,
     pub timer_enabled: bool,
     alert: Alert,
     slot: usize,
-    previous_until: f64,
+
     auto_close: Option<f64>,
     position: f32,
 }
@@ -74,7 +74,7 @@ impl Live {
             timer_enabled: !crate::placement::settings().join("timer-disabled").exists(),
             alert: Alert::default(),
             slot: 0,
-            previous_until: -1.,
+
             auto_close: None,
             position: 0.,
         };
@@ -133,12 +133,21 @@ impl Live {
         d.switch_start = -2.;
         d.pos = self.position;
         d.duration = self.latest.duration;
+        d.controls = self.latest.controls;
         d.playing = self.latest.playing;
         self.watch(a);
         self.sync_home(a, true);
     }
     pub fn restore_art(&self, g: &mut Renderer) {
         g.media(self.slot, &self.latest);
+    }
+    pub fn custom_timer(&mut self, seconds: u32, a: &mut App, g: &mut Renderer) {
+        if self.timer_enabled && (1..=86400).contains(&seconds) {
+            if !self.enabled {
+                self.load(a, g);
+            }
+            let _ = self.timer.try_send(format!("count:{seconds}"));
+        }
     }
     pub fn command(&mut self, a: &mut App, g: &mut Renderer, id: i32) {
         if self.enabled && matches!(id, 10 | 11) {
@@ -169,7 +178,7 @@ impl Live {
                 } else {
                     timer::PRESETS[(id - 30) as usize].1
                 };
-                let _ = self.timer.try_send(command);
+                let _ = self.timer.try_send(command.into());
             }
             return;
         }
@@ -181,7 +190,9 @@ impl Live {
                 self.load(a, g);
             }
             if id != 21 {
-                let _ = self.timer.try_send(if id == 22 { "start" } else { "stop" });
+                let _ = self
+                    .timer
+                    .try_send(if id == 22 { "start" } else { "stop" }.into());
             }
             return;
         }
@@ -227,7 +238,10 @@ impl Live {
             }
         }
         while let Ok(mut m) = self.media.try_recv() {
-            let changed = m.title != self.latest.title || m.artist != self.latest.artist;
+            let changed = m.title != self.latest.title
+                || m.artist != self.latest.artist
+                || m.source != self.latest.source;
+            let same_cover = changed && m.pixels.is_some() && m.pixels == self.latest.pixels;
             let old_home = self.home();
             let show = m.playing && !m.title.is_empty() && (changed || !self.latest.playing);
             let artwork = m.pixels.is_some();
@@ -254,8 +268,7 @@ impl Live {
             }
             if changed {
                 d.old_progress = d.progress();
-                d.direction = if now <= self.previous_until { -1. } else { 1. };
-                self.previous_until = -1.;
+                d.same_cover = same_cover;
                 d.previous_track = source;
                 d.track = 4 + self.slot;
                 d.switch_start = if a.reduced { -2. } else { d.time };
@@ -263,10 +276,12 @@ impl Live {
             if seek && (changed || !self.latest.playing || (self.position - d.pos).abs() > 1.4) {
                 d.pos = self.position;
             }
-            a.dirty |= changed
+            a.dirty |= d.controls != self.latest.controls
+                || changed
                 || d.playing != self.latest.playing
                 || d.duration != self.latest.duration
                 || seek && a.motion.target == Panel;
+            d.controls = self.latest.controls;
             d.playing = self.latest.playing;
             d.duration = self.latest.duration;
             if self.home() != old_home || changed && self.latest.title.is_empty() {
@@ -321,26 +336,29 @@ impl Live {
                 Hit::Pause | Hit::Lap => {
                     if !self.watch.active {
                         if self.timer_enabled && Hit::at(m, x, y) == Hit::Pause {
-                            let _ = self.timer.try_send("start");
+                            let _ = self.timer.try_send("start".into());
                         }
                         return;
                     }
-                    let _ = self.timer.try_send(if Hit::at(m, x, y) == Hit::Pause {
-                        "pause"
-                    } else {
-                        "lap"
-                    });
+                    let _ = self.timer.try_send(
+                        if Hit::at(m, x, y) == Hit::Pause {
+                            "pause"
+                        } else {
+                            "lap"
+                        }
+                        .into(),
+                    );
                     return;
                 }
-                Hit::Play => Action::Toggle,
-                Hit::Previous => {
-                    self.previous_until = a.wall() + 1.5;
-                    Action::Prev
+                Hit::Mute => {
+                    self.levels.mute();
+                    return;
                 }
-                Hit::Next => {
-                    self.previous_until = -1.;
-                    Action::Next
-                }
+                Hit::Player => Action::Focus,
+                Hit::Play if self.latest.controls[1] => Action::Toggle,
+                Hit::Previous if self.latest.controls[0] => Action::Prev,
+                Hit::Next if self.latest.controls[2] => Action::Next,
+                Hit::Play | Hit::Next | Hit::Previous => return,
                 Hit::Seek => {
                     let g = m.geo();
                     if a.data.duration <= 0. {

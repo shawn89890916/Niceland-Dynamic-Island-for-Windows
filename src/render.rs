@@ -98,7 +98,8 @@ pub struct Data {
     pub track: usize,
     pub previous_track: usize,
     pub switch_start: f32,
-    pub direction: f32,
+    pub controls: [bool; 3],
+    pub same_cover: bool,
     pub pos: f32,
     pub duration: f32,
     pub timer: f64,
@@ -137,7 +138,7 @@ impl Data {
         self.previous_track = self.dominant_track();
         self.track = next;
         self.pos = 0.;
-        self.direction = if forward { 1. } else { -1. };
+        self.same_cover = false;
         self.switch_start = self.time;
     }
 }
@@ -773,8 +774,12 @@ impl Renderer {
                 } else if size > 0.2 {
                     let x = g.left() + mix(7., 15. * PANEL_SCALE, u) + inset;
                     let y = TOP + lift + mix(center - 8.5, COVER_Y * PANEL_SCALE, u) + inset;
-                    let fade = artwork_phase(d.time - d.switch_start);
-                    let base = size * (0.87 + 0.13 * d.play_mix);
+                    let fade = if d.same_cover {
+                        1.
+                    } else {
+                        artwork_phase(d.time - d.switch_start)
+                    };
+                    let base = size * (0.80 + 0.20 * d.play_mix);
                     if fade < 1. {
                         let old = base;
                         self.album(
@@ -850,7 +855,7 @@ impl Renderer {
                         self.dc.Clear(Some(&blank));
                     }
                     self.dc.SetTransform(&matrix(k, dx, dy));
-                    self.panel_header(f, d)?;
+                    self.song(Mode::Panel.layout().left(), d.track)?;
                     self.dc.SetTransform(&matrix(1., 0., 0.));
                     if blurred {
                         // Fade the title before the shrinking camera guard intersects its glyphs.
@@ -863,7 +868,11 @@ impl Renderer {
                 self.dc.Clear(Some(&blank));
             }
             let elapsed = d.time - d.switch_start;
-            if f.content == Mode::Panel && !f.shared_art && (0. ..0.45).contains(&elapsed) {
+            if f.content == Mode::Panel
+                && !f.shared_art
+                && !d.same_cover
+                && (0. ..0.45).contains(&elapsed)
+            {
                 let end = Mode::Panel.layout();
                 let k = (g.w / end.w)
                     .min(g.h / end.h)
@@ -877,12 +886,8 @@ impl Renderer {
                 ));
                 self.panel_header(f, d)?;
                 self.dc.SetTransform(&matrix(1., 0., 0.));
-                let blur = if elapsed < 0.067 {
-                    smooth(elapsed / 0.067)
-                } else {
-                    1. - smooth((elapsed - 0.067) / 0.156)
-                };
-                self.composite(f.g, f.blur.max(blur * 3.6), a)?;
+                let blur = 6. * (1. - artwork_phase(elapsed)) * smooth(elapsed / 0.045);
+                self.composite(f.g, f.blur.max(blur), a)?;
                 if blurred {
                     self.dc.SetTarget(&self.ink);
                     self.dc.Clear(Some(&blank));

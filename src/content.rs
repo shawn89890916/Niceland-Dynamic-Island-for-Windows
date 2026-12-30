@@ -126,11 +126,11 @@ impl Renderer {
     }
     fn transport(&self, y: f32, d: &Data) -> Result<()> {
         let k = 1.72 * d.press.scale(Hit::Play);
-        for (on, t) in [(false, 1. - d.play_mix), (true, d.play_mix)] {
-            if t <= 0.001 {
-                continue;
-            }
-            let angle = if on == d.playing { -30. } else { 30. } * (1. - t);
+        // The outgoing symbol folds down before the incoming one grows.
+        let on = d.play_mix >= 0.5;
+        let t = (2. * d.play_mix - 1.).abs().min(1.16);
+        let angle = if on == d.playing { -6. } else { 6. } * (1. - t);
+        {
             unsafe {
                 let mut old = Matrix3x2::default();
                 self.dc.GetTransform(&mut old);
@@ -141,12 +141,18 @@ impl Renderer {
                     &D2D1_LAYER_PARAMETERS1 {
                         contentBounds: rect(0., 0., W, H),
                         maskTransform: matrix(1., 0., 0.),
-                        opacity: t.min(1.),
+                        opacity: 0.38 + 0.62 * t.min(1.),
                         ..Default::default()
                     },
                     None,
                 );
-                let result = self.play(CX, y, on, k * (0.4 + 0.6 * t), WHITE);
+                let result = self.play(
+                    CX,
+                    y,
+                    on,
+                    k * (0.33 + 0.67 * t),
+                    if d.controls[1] { WHITE } else { 0x56565e },
+                );
                 self.dc.PopLayer();
                 self.dc.SetTransform(&old);
                 result?;
@@ -192,7 +198,7 @@ impl Renderer {
         self.pill(x - 1.6, y - 8., 3.2, 1.5, 0.7, AMBER);
         self.line((x + 4., y - 4.), (x + 5., y - 5.), 1.3, AMBER);
     }
-    fn song(&mut self, l: f32, track: usize, shared: bool) -> Result<()> {
+    fn song(&mut self, l: f32, track: usize) -> Result<()> {
         let meta = if track >= 4 {
             Some(self.metadata[track - 4].clone())
         } else {
@@ -207,9 +213,7 @@ impl Renderer {
                 ("余晖", "North Pier"),
             ][track % 3]
         };
-        if !shared {
-            self.art(l + 15., COVER_Y, self.cover_size(), track);
-        }
+
         self.label(
             title,
             l + 67.,
@@ -231,13 +235,11 @@ impl Renderer {
     }
     fn panel_header(&mut self, f: Frame, d: &Data) -> Result<()> {
         let l = Mode::Panel.layout().left();
-        if !f.shared_art {
-            self.wave(l + 205., 35., d, 1.);
-        }
+
         let dt = d.time - d.switch_start;
         let cover = |this: &Self, track, x, scale: f32| {
             let size = this.cover_size();
-            let inset = (1. - scale * (0.87 + 0.13 * d.play_mix)) * size * 0.5;
+            let inset = (1. - scale * (0.80 + 0.20 * d.play_mix)) * size * 0.5;
             this.album(
                 d,
                 l + 15. + x + inset,
@@ -246,9 +248,9 @@ impl Renderer {
                 track,
             );
         };
-        if (0.0..0.45).contains(&dt) && !f.shared_art {
+        if (0.0..0.45).contains(&dt) && !f.shared_art && !d.same_cover {
             let fade = artwork_phase(dt);
-            let (travel, _) = spring(1., 0., 0., 29., 0.75, dt);
+
             for (track, opacity, scale) in [
                 (
                     d.previous_track,
@@ -293,33 +295,10 @@ impl Renderer {
                     self.dc.PopLayer();
                 }
             }
-            // Separate text phases prevent overlapping glyphs at the halfway point.
-            let (track, x, opacity) = if dt < 0.067 {
-                (d.previous_track, -6. * fade, 1. - smooth(dt / 0.067))
-            } else {
-                (d.track, 7. * travel, smooth((dt - 0.067) / 0.115))
-            };
-            unsafe {
-                self.dc.PushLayer(
-                    &D2D1_LAYER_PARAMETERS1 {
-                        contentBounds: rect(0., 0., W, H),
-                        maskTransform: matrix(1., 0., 0.),
-                        opacity,
-                        ..Default::default()
-                    },
-                    None,
-                );
-            }
-            let result = self.song(l + d.direction * x, track, true);
-            unsafe {
-                self.dc.PopLayer();
-            }
-            result?;
         } else {
             if !f.shared_art {
                 cover(self, d.track, 0., 1.);
             }
-            self.song(l, d.track, true)?;
         }
         Ok(())
     }
@@ -482,7 +461,13 @@ impl Renderer {
                 }
             }
             Mode::Panel => {
-                if !f.shared_art && !(0. ..0.45).contains(&(d.time - d.switch_start)) {
+                if !f.shared_art {
+                    self.wave(l + 205., 35., d, 1.);
+                    self.song(l, d.track)?;
+                }
+                if !f.shared_art
+                    && (d.same_cover || !(0. ..0.45).contains(&(d.time - d.switch_start)))
+                {
                     self.panel_header(f, d)?;
                 }
                 let pos = d.pos as u32;
@@ -530,7 +515,11 @@ impl Renderer {
                             CX + sign * (62. + offset * k),
                             controls,
                             sign * 1.36 * k,
-                            WHITE,
+                            if d.controls[if sign < 0. { 0 } else { 2 }] {
+                                WHITE
+                            } else {
+                                0x56565e
+                            },
                         )?;
                     }
                 }
@@ -546,7 +535,11 @@ impl Renderer {
                     &if d.expired {
                         "时间到".into()
                     } else {
-                        format!("{}:{:02}", s / 60, s % 60)
+                        if s >= 6000 {
+                            format!("{}h{:02}", s / 3600, s % 3600 / 60)
+                        } else {
+                            format!("{}:{:02}", s / 60, s % 60)
+                        }
                     },
                     r - 33. + f.blur * 1.6,
                     y,
@@ -606,12 +599,21 @@ impl Renderer {
                     )?;
                 }
                 self.text(
-                    &format!(
-                        "{:02}:{:02}.{:02}",
-                        ticks / 6000 % 100,
-                        ticks / 100 % 60,
-                        ticks % 100
-                    ),
+                    &if d.countdown > 0 && ticks >= 600000 {
+                        format!(
+                            "{:02}:{:02}:{:02}",
+                            ticks / 360000,
+                            ticks / 6000 % 60,
+                            ticks / 100 % 60
+                        )
+                    } else {
+                        format!(
+                            "{:02}:{:02}.{:02}",
+                            ticks / 6000 % 100,
+                            ticks / 100 % 60,
+                            ticks % 100
+                        )
+                    },
                     r - 79. + f.blur * 1.85,
                     y + 4.,
                     82.,

@@ -75,7 +75,8 @@ impl App {
                 track: 0,
                 previous_track: 0,
                 switch_start: -2.,
-                direction: 1.,
+                controls: [true; 3],
+                same_cover: false,
                 pos: 8.,
                 duration: 262.,
                 timer: 0.,
@@ -151,8 +152,8 @@ impl App {
             d.play_mix,
             d.play_speed,
             goal,
-            500_f32.sqrt(),
-            14. / 500_f32.sqrt(),
+            24.,
+            0.76,
             dt.clamp(0., 1.) as f32 * self.speed as f32,
         );
         if self.reduced || ((d.play_mix - goal).abs() < 0.001 && d.play_speed.abs() < 0.025) {
