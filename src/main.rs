@@ -143,25 +143,19 @@ fn menu(
                 "接收系统通知"
             }),
         )?;
-        if !feed.history.muted.is_empty() {
-            let muted = CreatePopupMenu()?;
-            for (i, name) in feed.history.muted.values().enumerate() {
+        let sources = feed.sources.list();
+        if !sources.is_empty() {
+            let apps = CreatePopupMenu()?;
+            for (i, (key, name)) in sources.iter().enumerate() {
                 AppendMenuW(
-                    muted,
-                    MF_STRING,
+                    apps,
+                    tick(feed.sources.muted.contains_key(key)),
                     5000 + i,
                     &HSTRING::from(name.replace('&', "&&")),
                 )?;
             }
-            AppendMenuW(msgs, MF_POPUP, muted.0 as usize, w!("取消静音"))?;
+            AppendMenuW(msgs, MF_POPUP, apps.0 as usize, w!("按应用静音"))?;
         }
-        let unread = feed.history.unread();
-        let history_label = if unread == 0 {
-            "通知历史".to_string()
-        } else {
-            format!("通知历史（{unread} 条未读）")
-        };
-        AppendMenuW(msgs, MF_STRING, 135, &HSTRING::from(history_label))?;
         AppendMenuW(msgs, tick(feed.masked), 41, w!("隐藏通知内容"))?;
         AppendMenuW(msgs, MF_SEPARATOR, 0, PCWSTR::null())?;
         AppendMenuW(msgs, MF_STRING, 42, w!("预览通知"))?;
@@ -842,11 +836,6 @@ fn run() -> Result<()> {
                                     );
                                 } else {
                                     let adjusted = py - a.data.toolbar.clamp(0., 1.) * 20.;
-                                    if a.motion.target == Mode::Unread
-                                        && let Some(e) = feed.history.items.front()
-                                    {
-                                        feed.history.mark(Some(e.id));
-                                    }
                                     if tools::Tools::click(
                                         &mut a,
                                         hwnd,
@@ -943,19 +932,18 @@ fn run() -> Result<()> {
                                 }
                             }
                             5000.. => {
-                                if let Some(key) =
-                                    feed.history.muted.keys().nth((id - 5000) as usize).cloned()
-                                    && feed.history.toggle(&key, "", &mut a).is_err()
+                                if let Some((key, name)) =
+                                    feed.sources.list().iter().nth((id - 5000) as usize)
+                                    && feed.sources.toggle(key, name, &mut a).is_err()
                                 {
                                     let _ = MessageBoxW(
                                         Some(hwnd),
-                                        w!("未能保存通知设置"),
+                                        w!("静音设置保存失败"),
                                         TITLE,
                                         MB_OK,
                                     );
                                 }
                             }
-                            135 => a.data.tools.window = Some(7),
                             134 => {
                                 a.manual();
                                 a.set(Mode::Agents);
@@ -1098,20 +1086,18 @@ fn run() -> Result<()> {
                     notices::Event::Ready(ok) => {
                         feed.ready = ok && feed.enabled;
                         if !ok {
-                            feed.history.clear();
                             a.clear_notices();
                         }
                     }
                     notices::Event::Clear => a.clear_notices(),
                     notices::Event::New(mut card) if feed.enabled && services.enabled => {
-                        if feed.history.muted.contains_key(card.key()) {
+                        if !feed.sources.accept(&card) {
                             continue;
                         }
                         if feed.masked {
                             card.title = "收到新通知".into();
                             card.body = "内容已隐藏".into();
                         }
-                        feed.history.push(card.clone());
                         a.notices.push(a.wall(), card);
                     }
                     _ => {}
@@ -1131,11 +1117,11 @@ fn run() -> Result<()> {
                     && matches!(a.motion.target, Mode::Panel | Mode::Music),
             );
             for (v, sample) in a.data.bands.iter_mut().zip(audio_samples) {
-                *v = if !a.data.playing && !a.reduced {
-                    *v * a.data.play_mix.clamp(0., 1.)
-                } else {
-                    sample
-                };
+                let tau = if sample > *v { 0.038 } else { 0.115 };
+                *v += (sample - *v) * (1. - (-a.step / tau).exp());
+                if a.reduced || *v < 0.001 {
+                    *v = 0.;
+                }
             }
             let frame = a.interactive(x, y, drag.is_some() || a.drag.is_some());
             if a.data.tools.search.active() {
@@ -1158,12 +1144,7 @@ fn run() -> Result<()> {
             let g = frame.g;
             let compact = matches!(
                 a.motion.target,
-                Mode::Idle
-                    | Mode::Music
-                    | Mode::Clock
-                    | Mode::Dual
-                    | Mode::AgentLive
-                    | Mode::Unread
+                Mode::Idle | Mode::Music | Mode::Clock | Mode::Dual | Mode::AgentLive
             ) && g.h <= 40.;
             let contact = compact && arrow.touches(g, x, y, scale);
             let partial = if contact && !g.contains(x, y) && drag.is_none() {
@@ -1183,7 +1164,6 @@ fn run() -> Result<()> {
                 || partial != previous_tip;
             let wall = clock.elapsed().as_secs_f64();
             let interval = match frame.content {
-                Mode::Unread if !a.reduced => 0.016,
                 Mode::AgentLive | Mode::Agents if !a.reduced => 0.033,
                 Mode::Monitor if !a.reduced && a.data.time - a.data.tools.graph.at < 0.28 => 0.016,
                 Mode::Prompt if a.data.daily.rolling => 0.016,

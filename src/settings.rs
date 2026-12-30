@@ -2,7 +2,7 @@ use super::*;
 use crate::distribution as dist;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::Duration;
-pub const NAV: [(&str, f32, usize); 8] = [
+pub const NAV: [(&str, f32, usize); 7] = [
     ("通用", 91., 12),
     ("交互与提醒", 129., 13),
     ("顶栏", 238., 11),
@@ -10,7 +10,6 @@ pub const NAV: [(&str, f32, usize); 8] = [
     ("关于与更新", 587., 15),
     ("显示与声音", 314., 1),
     ("组件", 200., 12),
-    ("通知历史", 352., 17),
 ];
 pub const ROWS: [(&str, &str); 8] = [
     ("开机自启", "登录 Windows 时启动灵动岛"),
@@ -38,12 +37,8 @@ pub struct Snapshot {
     pub prefs: options::Options,
     pub daily: options::DailyState,
     pub masked: bool,
-    pub history: notices::History,
 }
 enum Cmd {
-    Mute(u64),
-    Mark(Option<u64>),
-    ClearHistory,
     Toggle(usize),
     Check,
     Done(String),
@@ -112,18 +107,6 @@ impl Hub {
         }
         while let Ok(cmd) = self.rx.try_recv() {
             match cmd {
-                Cmd::Mute(id) => {
-                    if let Some(e) = feed.history.items.iter().find(|e| e.id == id).cloned()
-                        && feed
-                            .history
-                            .toggle(e.card.key(), &e.card.source, a)
-                            .is_err()
-                    {
-                        self.last.status = "静音设置保存失败".into();
-                    }
-                }
-                Cmd::Mark(id) => feed.history.mark(id),
-                Cmd::ClearHistory => feed.history.clear(),
                 Cmd::Done(s) => {
                     self.last.status = s;
                     self.last.busy = false;
@@ -267,11 +250,6 @@ impl Hub {
         self.last.water = p.desktop.minutes;
         self.last.prefs = a.data.tools.prefs.clone();
         self.last.masked = feed.masked;
-        if a.data.history != feed.history {
-            a.data.history = feed.history.clone();
-            a.dirty = true;
-        }
-        self.last.history = feed.history.clone();
         let d = &a.data.daily.prefs;
         self.last.daily = options::DailyState {
             flags: [d.auto_rest, d.auto_work, d.sound, d.remind, d.course_on],
@@ -335,13 +313,11 @@ pub struct View {
     pub glow: [f32; 228],
     pub message: String,
     pub running: bool,
-    pub offset: (f32, f32),
-    target: f32,
 }
 impl View {
     fn new(page: usize, snap: Snapshot) -> Self {
-        let detail = page.checked_sub(6).filter(|_| page > 7);
-        let page = if page == 7 { 7 } else { page.min(6) };
+        let detail = page.checked_sub(6).filter(|_| page > 6);
+        let page = page.min(6);
         Self {
             detail,
             detail_switches: Default::default(),
@@ -369,20 +345,16 @@ impl View {
             glow: [0.; 228],
             message: String::new(),
             running: false,
-            offset: (0., 0.),
-            target: 0.,
         }
     }
     fn show(&mut self, page: usize) {
-        let detail = page.checked_sub(6).filter(|_| page > 7);
-        let page = if page == 7 { 7 } else { page.min(6) };
+        let detail = page.checked_sub(6).filter(|_| page > 6);
+        let page = page.min(6);
         if self.page != page || self.picker.is_some() || self.detail != detail {
             self.detail = detail;
             self.picker = None;
             self.progress = 0.;
             self.page = page;
-            self.offset = (0., 0.);
-            self.target = 0.;
             self.message.clear();
             self.hover = 63;
             self.down = 63;
@@ -406,9 +378,6 @@ impl View {
             .filter(|&i| !self.filter || self.installed[i])
             .enumerate()
     }
-    pub fn max_scroll(&self) -> f32 {
-        (self.snap.history.items.len() as f32 * 80. - 480.).max(0.)
-    }
     fn hit(&self, x: f32, y: f32) -> usize {
         if y < 40. {
             return if x > 814. {
@@ -426,28 +395,6 @@ impl View {
             return 63;
         }
         match self.page {
-            7 if (70. ..102.).contains(&y) && x >= 748. && !self.snap.history.items.is_empty() => {
-                83
-            }
-            7 if (70. ..102.).contains(&y)
-                && (636. ..738.).contains(&x)
-                && self.snap.history.unread() > 0 =>
-            {
-                82
-            }
-            7 if (120. ..600.).contains(&y) => {
-                let pos = y - 120. + self.offset.0;
-                let n = (pos / 80.) as usize;
-                if pos % 80. < 74. && n < self.snap.history.items.len() {
-                    if x >= 738. && pos % 80. >= 28. {
-                        178 + n
-                    } else {
-                        128 + n
-                    }
-                } else {
-                    63
-                }
-            }
             6 if self.detail.is_some() => {
                 if (110. ..151.).contains(&y) && x < 367. {
                     return 81;
@@ -517,9 +464,6 @@ impl View {
                 spring(s.0, s.1, goal, 32., 0.87, dt)
             }
         };
-        self.target = self.target.min(self.max_scroll());
-        self.offset = advance(self.offset, self.target);
-        self.offset.0 = self.offset.0.clamp(0., self.max_scroll());
         self.selected = advance(self.selected, NAV[self.page].1);
         if let Some(id) = self.detail {
             for (j, (_, _, flag, _)) in options::rows(id, &self.snap).into_iter().enumerate() {
@@ -560,21 +504,7 @@ impl View {
     fn click(&mut self, id: usize, cmd: &Sender<Cmd>, done: &Sender<Option<notices::Card>>) {
         self.message.clear();
         let action = match id {
-            82 => Cmd::Mark(None),
-            83 => Cmd::ClearHistory,
-            178..=227 => {
-                let Some(e) = self.snap.history.items.get(id - 178) else {
-                    return;
-                };
-                Cmd::Mute(e.id)
-            }
-            128..=177 => {
-                let Some(e) = self.snap.history.items.get(id - 128) else {
-                    return;
-                };
-                Cmd::Mark(Some(e.id))
-            }
-            0..=7 => {
+            0..=6 => {
                 self.show(id);
                 return;
             }
@@ -751,9 +681,8 @@ fn window(
             v.step(1.);
             gfx.settings_page(&v)?;
             std::fs::write("target/modules.bgra", gfx.capture()?)?;
-            v.snap.history.push(notices::Card::sample(false));
-            v.snap.history.push(notices::Card::sample(true));
-            for (page, name) in [(7, "history"), (24, "water")] {
+            {
+                let (page, name) = (24, "water");
                 v.show(page);
                 v.step(1.);
                 gfx.settings_page(&v)?;
@@ -832,13 +761,6 @@ fn window(
                                     active = Instant::now();
                                 }
                             }
-                        }
-                        WM_MOUSEWHEEL if v.page == 7 => {
-                            let delta = (msg.wParam.0 >> 16) as i16;
-                            v.target =
-                                (v.target - delta as f32 * 80. / 120.).clamp(0., v.max_scroll());
-                            v.hover = 63;
-                            active = Instant::now();
                         }
                         WM_MOUSEMOVE => {
                             if (30..37).contains(&v.down) {
@@ -935,25 +857,6 @@ fn window(
 mod tests {
     use super::*;
     #[test]
-    fn history_navigation_scroll_and_controls() {
-        let mut v = View::new(7, Snapshot::default());
-        assert_eq!(v.detail, None);
-        assert_eq!(v.hit(800., 86.), 63);
-        for _ in 0..8 {
-            v.snap.history.push(notices::Card::sample(false));
-        }
-        assert_eq!(v.hit(800., 86.), 83);
-        assert_eq!(v.hit(670., 86.), 82);
-        v.snap.flags[3] = true;
-        v.target = 999.;
-        v.step(0.016);
-        assert_eq!(v.hit(400., 125.), 130);
-        v.show(22);
-        assert_eq!(v.detail, Some(16));
-        v.show(7);
-        assert_eq!(v.hit(400., 125.), 128);
-    }
-    #[test]
     #[ignore = "Needs a Windows DComp desktop"]
     fn launcher_grid_on_device() -> Result<()> {
         unsafe {
@@ -1008,10 +911,6 @@ mod tests {
             a.data.card = notices::Card::sample(false);
             g.render(Motion::new(Mode::Notice).frame(1.), &a.data)?;
             std::fs::write("target/notice37.bgra", g.capture()?)?;
-            a.data.history.push(notices::Card::sample(true));
-            a.data.history.push(notices::Card::sample(false));
-            g.render(Motion::new(Mode::Unread).frame(1.), &a.data)?;
-            std::fs::write("target/unread.bgra", g.capture()?)?;
             a.data.tools.agent.now = chrono::Local::now().timestamp();
             a.data.tools.agent.data[0] = agents::Info {
                 available: true,
@@ -1031,6 +930,12 @@ mod tests {
             };
             g.render(Motion::new(Mode::Agents).frame(1.), &a.data)?;
             std::fs::write("target/agent37.bgra", g.capture()?)?;
+            a.data.track = 4;
+            a.data.time = 5.;
+            a.data.play_mix = 1.;
+            a.data.bands = [0.3, 0.5, 0.8, 0.6, 0.72, 0.5, 0.3];
+            g.render(Motion::new(Mode::Panel).frame(1.), &a.data)?;
+            std::fs::write("target/apple44.bgra", g.capture()?)?;
             drop(g);
             DestroyWindow(h)?;
         }

@@ -485,17 +485,13 @@ impl Feed {
                 a.dirty = true;
             }
         }
-        if live && matches!(a.home, Idle | AgentLive | Unread) {
-            let next = if a.data.history.recent() {
-                Unread
-            } else {
-                a.data.tools.agent.home(Idle, &a.data.tools.prefs)
-            };
+        if live && matches!(a.home, Idle | AgentLive) {
+            let next = a.data.tools.agent.home(Idle, &a.data.tools.prefs);
             if next != a.home {
                 a.home = next;
-                if matches!(a.motion.target, Idle | AgentLive | Unread) {
+                if matches!(a.motion.target, Idle | AgentLive) {
                     a.set(next)
-                } else if matches!(a.restore, Idle | AgentLive | Unread) {
+                } else if matches!(a.restore, Idle | AgentLive) {
                     a.restore = next;
                 }
             }

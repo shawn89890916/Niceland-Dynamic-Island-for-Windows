@@ -68,7 +68,6 @@ impl App {
                 card: Default::default(),
                 press: Press::default(),
                 old_progress: 0.,
-                history: Default::default(),
                 angle: 0.,
                 play_mix: 1.,
                 play_speed: 0.,
@@ -94,10 +93,7 @@ impl App {
         if self.motion.target != m {
             self.data.daily.popup = 0;
             self.data.tools.glow = Default::default();
-            if matches!(
-                self.motion.target,
-                Idle | AgentLive | Unread | Music | Clock | Dual
-            ) {
+            if matches!(self.motion.target, Idle | AgentLive | Music | Clock | Dual) {
                 self.reveal = Default::default();
                 self.data.toolbar = 0.;
                 self.data.hover = None;

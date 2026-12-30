@@ -49,48 +49,49 @@ impl Renderer {
             }
             return;
         }
-        let (base, deep, high, mid) = [
-            (0x321930, 0x100c24, 0xffc4ca, 0xe95890),
-            (0x19324a, 0x061024, 0x9cefed, 0x4284ff),
-            (0x472026, 0x1f0e18, 0xffe3ab, 0xf46a35),
-        ][track % 3];
-        self.pill(x, y, size, size, size * 0.18, base);
-        // A folded ribbon drawn at the current artwork resolution.
-        for i in 0..24 {
-            let t = i as f32 / 23.;
-            let phase = t * 4.6 + track as f32;
-            let px = x + size * (0.5 + 0.19 * (phase * 1.3).sin());
-            let py = y + size * (0.16 + t * 0.68);
-            let dx = size * (0.085 + 0.115 * phase.cos().abs());
-            let dy = size * 0.09 * (phase * 1.5).sin();
-            self.line(
-                (px - dx, py - dy),
-                (px + dx, py + dy),
-                size * 0.059,
-                if i % 6 == 5 {
-                    deep
-                } else if i % 6 < 2 {
-                    high
-                } else {
-                    mid
-                },
-            );
+        if let Some((dc, svg)) = &self.placeholder {
+            unsafe {
+                let mut old = Matrix3x2::default();
+                dc.GetTransform(&mut old);
+                dc.SetTransform(&(matrix(size / 100., x, y) * old));
+                dc.DrawSvgDocument(svg);
+                dc.SetTransform(&old);
+            }
         }
     }
     fn wave(&self, x: f32, y: f32, d: &Data, strength: f32) {
-        if !d.tools.prefs.wave {
+        if !d.tools.prefs.wave || strength < 0.01 {
             return;
         }
-        let tint = [0xff779d, 0x92d7ff, 0xf8bb7b][d.track % 3];
-        for i in 0..7 {
-            let n = i as f32;
-            let h = strength
-                * if d.play_mix > 0. {
-                    1.6 + (12. - (n - 3.).abs() * 1.55) * d.bands[i]
-                } else {
-                    1.6
-                };
-            self.pill(x + n * 2.42, y - h / 2., 1.54 * strength, h, 0.77, tint);
+        let tint = if d.track >= 4 {
+            self.colors[d.track - 4]
+        } else {
+            0xbcbcc4
+        };
+        let b = d.bands;
+        let levels = [
+            b[0] * 0.65 + b[1] * 0.35,
+            b[2],
+            b[3],
+            b[4],
+            b[5] * 0.7 + b[6] * 0.3,
+        ];
+        for (i, level) in levels.into_iter().enumerate() {
+            let amplitude = ((level - 0.08) / 0.82).clamp(0., 1.);
+            let width = 1.85 * strength;
+            let height = width
+                + strength
+                    * [6., 9., 11., 9., 6.][i]
+                    * amplitude.powf(1.32)
+                    * d.play_mix.clamp(0., 1.);
+            self.pill(
+                x + 8. + (i as f32 - 2.) * 3.23 - width / 2.,
+                y - height / 2.,
+                width,
+                height,
+                width / 2.,
+                tint,
+            );
         }
     }
     fn triangle(&self, x: f32, y: f32, k: f32, c: u32) -> Result<()> {
@@ -359,67 +360,6 @@ impl Renderer {
         let y = g.h / 2.;
         match m {
             Mode::Idle | Mode::Dual | Mode::Music => {}
-            Mode::Unread => {
-                if let Some(e) = d.history.items.front() {
-                    if !self.app_logo(&e.card, l + 16., y) {
-                        self.mono_mark(24, l + 16., y, 0x88bcff);
-                    }
-                    let title = &e.card.title;
-                    let font = self.format_for(title, 11, true)?;
-                    let mut metrics = DWRITE_TEXT_METRICS::default();
-                    unsafe {
-                        self.dw
-                            .CreateTextLayout(
-                                &title.encode_utf16().collect::<Vec<_>>(),
-                                &font,
-                                4096.,
-                                26.,
-                            )?
-                            .GetMetrics(&mut metrics)?;
-                    }
-                    let travel = (metrics.width - 68.).max(0.);
-                    if travel < 1. || d.time == 0. {
-                        self.tool_text(title, l + 29., y, 69., (11, true), 0xf5f5fa)?;
-                    } else {
-                        let run = travel / 24.;
-                        let age = e.received.elapsed().as_secs_f32() % (run + 3.4);
-                        let offset = ((age - 1.4) * 24.).clamp(0., travel)
-                            * (1. - smooth((age - run - 2.8) / 0.6));
-                        unsafe {
-                            self.dc.PushAxisAlignedClip(
-                                &rect(l + 29., 0., 69., 27.),
-                                D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
-                            );
-                        }
-                        let result = self.tool_text(
-                            title,
-                            l + 29. - offset,
-                            y,
-                            metrics.width + 3.,
-                            (11, true),
-                            0xf5f5fa,
-                        );
-                        unsafe {
-                            self.dc.PopAxisAlignedClip();
-                        }
-                        result?;
-                    }
-                    self.tool_text(&e.card.source, r - 95., y, 57., (11, false), 0xaaaab3)?;
-                    let n = d.history.unread();
-                    if n > 1 {
-                        self.label(
-                            &format!("+{}", n - 1),
-                            r - 11.,
-                            LabelY::MidRight(y),
-                            27.,
-                            (11, true),
-                            0x69afff,
-                        )?;
-                    } else {
-                        self.dot(r - 16., y, 3., 0x559fff);
-                    }
-                }
-            }
             Mode::Agents | Mode::AgentLive => self.agent_panel(m, d)?,
             Mode::Clipboard
             | Mode::Shelf

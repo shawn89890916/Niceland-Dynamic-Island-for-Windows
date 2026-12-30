@@ -4,14 +4,14 @@ The most faithful macOS Dynamic Island for Windows.
 
 Niceland is an independent Windows desktop widget built in Rust. It puts media controls, timers and notifications at the top of your screen. The island splits when music and a timer are active together and merges when one stops.
 
-**M4 preview · 0.4.3** · Windows x64 · Direct2D and DirectComposition
+**M4 preview · 0.4.4** · Windows x64 · Direct2D and DirectComposition
 
 ## Try it
 
 Click the island to expand it. Move horizontally along the top edge to reveal the toolbar. Open the grid to find more widgets, or right-click the island for settings.
 
 - Control playback, see a live audio spectrum and run a stopwatch or focus timer.
-- Review recent notifications, mute individual apps and see unread activity while the island is idle.
+- Preview notifications briefly and mute individual apps. Windows Notification Center keeps the history.
 - Keep notes, stage files, search visible text with Windows OCR and monitor system load.
 - Check local coding assistant activity. Codex quota reset times appear when available in local session logs.
 
@@ -28,7 +28,7 @@ The executable retains the development name **IslandMotion**. The signed add-on 
 
 ## Privacy and permissions
 
-Notification access requires a registered Windows app identity and user permission. Clipboard history is opt-in. Local activity and quota information may be incomplete or delayed. Muting an app affects Niceland only.
+Missing covers use the default artwork from a local Apple Music installation when available. Notification access requires a registered Windows app identity and user permission. Clipboard history is opt-in. Local activity and quota information may be incomplete or delayed. Muting an app affects Niceland only.
 
 This preview has no public update feed.
 

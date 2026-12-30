@@ -187,7 +187,7 @@ impl Spectrum {
                         [0.; 7]
                     };
                     for (i, v) in levels.iter_mut().enumerate() {
-                        *v += (raw[i] - *v) * if raw[i] > *v { 0.57 } else { 0.15 };
+                        *v += (raw[i] - *v) * if raw[i] > *v { 0.84 } else { 0.49 };
                         if *v < 0.003 {
                             *v = 0.;
                         }

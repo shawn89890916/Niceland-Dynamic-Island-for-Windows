@@ -94,11 +94,6 @@ impl Live {
     }
     fn sync_home(&self, a: &mut App, force: bool) {
         let home = a.data.tools.agent.home(self.home(), &a.data.tools.prefs);
-        let home = if matches!(home, Idle | AgentLive) && a.data.history.recent() {
-            Unread
-        } else {
-            home
-        };
         a.home = home;
         if a.motion.target.hud() {
             // A timer heartbeat must not close the expanded music view.

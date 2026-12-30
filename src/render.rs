@@ -62,6 +62,8 @@ pub struct Renderer {
     _target: IDCompositionTarget,
     _visual: IDCompositionVisual,
     canvas: ID2D1Bitmap1,
+    placeholder: Option<(ID2D1DeviceContext5, ID2D1SvgDocument)>,
+    colors: [u32; 2],
     cover: ID2D1Bitmap1,
     live_art: [Option<ID2D1Bitmap1>; 2],
     metadata: [(String, String); 2],
@@ -85,7 +87,6 @@ pub struct Data {
     pub daily: crate::daily::Daily,
     pub no_timer: bool,
     pub bands: [f32; 7],
-    pub history: crate::notices::History,
     pub card: crate::notices::Card,
     pub press: Press,
     pub old_progress: f32,
@@ -140,6 +141,37 @@ impl Drop for Renderer {
     }
 }
 impl Renderer {
+    fn apple_art(dc: &ID2D1DeviceContext) -> Option<(ID2D1DeviceContext5, ID2D1SvgDocument)> {
+        use windows::{
+            Management::Deployment::PackageManager, Win32::UI::Shell::SHCreateMemStream,
+            core::HSTRING,
+        };
+        let dc = dc.cast::<ID2D1DeviceContext5>().ok()?;
+        let apps = PackageManager::new()
+            .ok()?
+            .FindPackagesByUserSecurityIdPackageFamilyName(
+                &HSTRING::new(),
+                &HSTRING::from("AppleInc.AppleMusicWin_nzyj5cx40ttqa"),
+            )
+            .ok()?;
+        let root = apps.into_iter().next()?.InstalledPath().ok()?;
+        let path = std::path::PathBuf::from(root.to_string())
+            .join(r"AMP.UI.Controls\Assets\default_artwork_music.svg");
+        let bytes = std::fs::read(path).ok()?;
+        unsafe {
+            let stream = SHCreateMemStream(Some(&bytes))?;
+            let svg = dc
+                .CreateSvgDocument(
+                    &stream,
+                    D2D_SIZE_F {
+                        width: 100.,
+                        height: 100.,
+                    },
+                )
+                .ok()?;
+            Some((dc, svg))
+        }
+    }
     pub fn media(&mut self, index: usize, m: &crate::media::Media) {
         let short = |s: &str| {
             let mut width = 0;
@@ -166,6 +198,24 @@ impl Renderer {
                 short(&m.artist)
             },
         );
+        self.colors[index] = m
+            .pixels
+            .as_ref()
+            .and_then(|p| {
+                p.as_chunks::<4>()
+                    .0
+                    .iter()
+                    .step_by(31)
+                    .filter(|c| c[3] > 230)
+                    .max_by_key(|c| {
+                        let hi = c[..3].iter().max().unwrap();
+                        let lo = c[..3].iter().min().unwrap();
+                        u16::from(hi - lo) * 2 + u16::from(*hi)
+                    })
+            })
+            .map_or(0xbcbcc4, |c| {
+                tone(u32::from_be_bytes([0, c[2], c[1], c[0]]), 0xffffff, 0.26)
+            });
         self.live_art[index] =
             m.pixels
                 .as_ref()
@@ -390,9 +440,11 @@ impl Renderer {
                 HANDLE::default()
             };
             Ok(Self {
-                dc,
+                dc: dc.clone(),
                 fac,
                 rim,
+                placeholder: Self::apple_art(&dc),
+                colors: [0xbcbcc4; 2],
                 cover,
                 live_art: Default::default(),
                 metadata: Default::default(),

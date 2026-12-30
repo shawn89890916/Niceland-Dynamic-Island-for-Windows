@@ -20,7 +20,6 @@ pub enum Mode {
     Shelf,
     More,
     Agents,
-    Unread,
     AgentLive,
     Preferences,
     Interaction,
@@ -60,7 +59,6 @@ impl Mode {
             }
             More => (284., 191., 26., 0.),
             Agents => (284., 215., 26., 0.),
-            Unread => (232., 27., 13.5, 0.),
             AgentLive => (180., 27., 13.5, 0.),
             Find => (284., 94., 26., 0.),
             Monitor => (284., 143., 26., 0.),
@@ -449,7 +447,7 @@ impl Motion {
         };
         // Keep a readable layer under the dissolving page. Hand off to the
         // stronger layer so an interruption starts from the visible content.
-        let page = |v: Mode| v.tool() || matches!(v, Panel | Timer | Status | AgentLive | Unread);
+        let page = |v: Mode| v.tool() || matches!(v, Panel | Timer | Status | AgentLive);
         let mut cross = None;
         let (content, alpha, blur) = if direct && page(a.content) && page(m) && a.content != m {
             let fade = smooth(dt / 0.156);

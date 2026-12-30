@@ -99,18 +99,6 @@ impl Renderer {
                 }
                 self.tool_text(label, 49., *y, 146., (13, v.page == i), c)?;
             }
-            let unread = v.snap.history.unread();
-            if unread > 0 {
-                self.pill(159., NAV[7].1 - 10., 30., 20., 10., 0x40404c);
-                self.label(
-                    &unread.to_string(),
-                    if unread < 10 { 171. } else { 167. },
-                    LabelY::MidLeft(NAV[7].1),
-                    28.,
-                    (11, true),
-                    fg,
-                )?;
-            }
             let t = v.progress;
             let k = 1. - (1. - t).powi(3);
             self.dc.PushLayer(
@@ -138,107 +126,6 @@ impl Renderer {
                 fg,
             )?;
             match v.page {
-                7 => {
-                    for (id, x, w, label, on) in [
-                        (82, 636., 102., "全部已读", unread > 0),
-                        (83, 748., 76., "清空", !v.snap.history.items.is_empty()),
-                    ] {
-                        self.pill(x, 70., w, 32., 10., shade(id));
-                        self.label(
-                            label,
-                            x + 25.,
-                            LabelY::MidLeft(86.),
-                            w,
-                            normal,
-                            if on { fg } else { faint },
-                        )?;
-                    }
-                    if v.snap.history.items.is_empty() {
-                        self.label(
-                            "暂无通知",
-                            504.,
-                            LabelY::MidLeft(331.),
-                            400.,
-                            (16, true),
-                            fg,
-                        )?;
-                        self.label(
-                            "仅保留本次运行期间的最近 50 条通知",
-                            428.,
-                            LabelY::MidLeft(360.),
-                            420.,
-                            normal,
-                            dim,
-                        )?;
-                    }
-                    self.dc.PushAxisAlignedClip(
-                        &rect(245., 120., 592., 480.),
-                        D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
-                    );
-                    for (n, e) in v.snap.history.items.iter().enumerate() {
-                        let y = 120. + 80. * n as f32 - v.offset.0;
-                        if !(46. ..600.).contains(&y) {
-                            continue;
-                        }
-                        self.pref_card(248., y, 576., 74., shade(128 + n));
-                        if !e.read {
-                            self.dot(264., y + 17., 3.5, 0x68adff);
-                        }
-                        let left = if self.app_logo(&e.card, 285., y + 16.) {
-                            299.
-                        } else {
-                            277.
-                        };
-                        self.tool_text(
-                            &e.card.source,
-                            left,
-                            y + 16.,
-                            396.,
-                            small,
-                            if e.read { faint } else { dim },
-                        )?;
-                        self.label(&e.time, 808., LabelY::MidRight(y + 16.), 125., small, faint)?;
-                        self.tool_text(
-                            &e.card.title,
-                            277.,
-                            y + 36.,
-                            450.,
-                            bold,
-                            if e.read { dim } else { fg },
-                        )?;
-                        self.tool_text(&e.card.body, 277., y + 56., 450., small, dim)?;
-                        let muted = v.snap.history.muted.contains_key(e.card.key());
-                        self.pill(
-                            740.,
-                            y + 32.,
-                            68.,
-                            28.,
-                            14.,
-                            tone(0x29292e, 0x50505a, hot(178 + n).min(1.)),
-                        );
-                        self.text(
-                            if muted { "取消静音" } else { "静音" },
-                            if muted { 750. } else { 762. },
-                            y + 46.,
-                            66.,
-                            small,
-                            if muted { 0x86bdff } else { dim },
-                        )?;
-                    }
-                    let max = v.max_scroll();
-                    if max > 0. {
-                        let h = 480. * 480. / (max + 480.);
-                        self.pill(
-                            830.,
-                            120. + v.offset.0 / max * (480. - h),
-                            4.,
-                            h,
-                            2.,
-                            0x515158,
-                        );
-                    }
-                    self.dc.PopAxisAlignedClip();
-                }
                 6 => {
                     if let Some(id) = v.detail {
                         self.tool_text("‹  全部组件", 248., 130., 113., bold, 0x69b0ff)?;

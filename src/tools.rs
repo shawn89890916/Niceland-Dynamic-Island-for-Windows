@@ -415,7 +415,6 @@ impl Tools {
         let mut save = 0;
         t.until = now + 1.4;
         match m {
-            Unread => t.window = Some(7),
             AgentLive => a.set(Agents),
             Agents if (31. ..59.).contains(&y) && (20. ..280.).contains(&x) => {
                 t.agent.select(if x < 102. {

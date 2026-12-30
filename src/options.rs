@@ -36,7 +36,7 @@ impl Default for Options {
             details: [true; 4],
             seconds: [4; 4],
             fine: [false; 2],
-            notice_secs: 4,
+            notice_secs: 2,
         }
     }
 }
@@ -70,11 +70,10 @@ impl Options {
             .unwrap_or_default();
         p.water_hours = p.water_hours.map(|h| h % 48);
         p.snooze = p.snooze.clamp(1, 60);
-        for s in p
-            .seconds
-            .iter_mut()
-            .chain(std::iter::once(&mut p.notice_secs))
-        {
+        if !(1..=3).contains(&p.notice_secs) {
+            p.notice_secs = 2;
+        }
+        for s in &mut p.seconds {
             *s = (*s).clamp(2, 10);
         }
         p
@@ -118,7 +117,7 @@ impl Options {
             26..=29 => next.details[k - 26] ^= true,
             30..=33 => cycle(&mut next.seconds[k - 30]),
             34..=35 => next.fine[k - 34] ^= true,
-            36 => cycle(&mut next.notice_secs),
+            36 => next.notice_secs = next.notice_secs % 3 + 1,
             _ => return Ok(()),
         }
         daily::save("modules.json", &serde_json::to_string_pretty(&next)?)?;

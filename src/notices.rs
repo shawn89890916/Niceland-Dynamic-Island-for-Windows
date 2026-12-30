@@ -189,21 +189,24 @@ pub enum Event {
     New(Card),
     Clear,
 }
-#[derive(Clone, PartialEq)]
-pub struct Entry {
-    pub card: Card,
-    pub time: String,
-    pub received: std::time::Instant,
-    pub read: bool,
-    pub id: u64,
-}
 #[derive(Clone, Default, PartialEq)]
-pub struct History {
-    pub items: std::sync::Arc<VecDeque<Entry>>,
+pub struct Sources {
     pub muted: std::sync::Arc<std::collections::BTreeMap<String, String>>,
-    seq: u64,
+    pub seen: std::collections::BTreeMap<String, String>,
 }
-impl History {
+impl Sources {
+    pub fn list(&self) -> std::collections::BTreeMap<String, String> {
+        let mut all = self.seen.clone();
+        all.extend((*self.muted).clone());
+        all
+    }
+    pub fn accept(&mut self, card: &Card) -> bool {
+        if self.muted.contains_key(card.key()) {
+            return false;
+        }
+        self.seen.insert(card.key().into(), card.source.clone());
+        true
+    }
     pub fn load() -> Self {
         let muted = std::fs::read(crate::daily::root().join("muted.json"))
             .ok()
@@ -213,11 +216,6 @@ impl History {
             muted: std::sync::Arc::new(muted),
             ..Default::default()
         }
-    }
-    pub fn recent(&self) -> bool {
-        self.items
-            .front()
-            .is_some_and(|e| !e.read && e.received.elapsed() < Duration::from_secs(300))
     }
     pub fn toggle(
         &mut self,
@@ -233,11 +231,6 @@ impl History {
         crate::daily::save("muted.json", &serde_json::to_string(&next)?)?;
         self.muted = std::sync::Arc::new(next);
         if mute {
-            for e in std::sync::Arc::make_mut(&mut self.items) {
-                if e.card.key() == key {
-                    e.read = true;
-                }
-            }
             a.notices.items.retain(|(_, c)| c.key() != key);
             if a.data.card.key() == key {
                 a.dismiss_notice();
@@ -245,34 +238,9 @@ impl History {
         }
         Ok(())
     }
-    pub fn push(&mut self, card: Card) {
-        self.seq += 1;
-        let items = std::sync::Arc::make_mut(&mut self.items);
-        items.push_front(Entry {
-            card,
-            time: chrono::Local::now().format("%m/%d  %H:%M").to_string(),
-            received: std::time::Instant::now(),
-            read: false,
-            id: self.seq,
-        });
-        items.truncate(50);
-    }
-    pub fn unread(&self) -> usize {
-        self.items.iter().filter(|e| !e.read).count()
-    }
-    pub fn clear(&mut self) {
-        self.items = Default::default();
-    }
-    pub fn mark(&mut self, id: Option<u64>) {
-        for e in std::sync::Arc::make_mut(&mut self.items) {
-            if id.is_none_or(|id| e.id == id) {
-                e.read = true;
-            }
-        }
-    }
 }
 pub struct Feed {
-    pub history: History,
+    pub sources: Sources,
     pub events: Receiver<Event>,
     pub ready: bool,
     pub enabled: bool,
@@ -334,10 +302,10 @@ impl Feed {
             });
         }
         Self {
-            history: if test {
-                History::default()
+            sources: if test {
+                Sources::default()
             } else {
-                History::load()
+                Sources::load()
             },
             events,
             ready: false,
@@ -348,9 +316,6 @@ impl Feed {
     }
     pub fn set(&mut self, enabled: bool) {
         self.enabled = enabled;
-        if !enabled {
-            self.history.clear();
-        }
         self.ready = false;
         if enabled {
             let _ = std::fs::write(settings().join("notices-on"), b"1");
@@ -360,7 +325,6 @@ impl Feed {
         let _ = self.switch.try_send(enabled);
     }
     pub fn privacy(&mut self) {
-        self.history.clear();
         self.masked = !self.masked;
         let path = settings().join("notice-private");
         if self.masked {
@@ -402,49 +366,21 @@ impl Queue {
 mod tests {
     use super::*;
     #[test]
-    fn history_bounded_and_snapshot_safe() {
-        let mut h = History::default();
-        for _ in 0..55 {
-            h.push(Card::sample(false));
-        }
-        assert_eq!(h.unread(), 50);
-        let old = h.clone();
-        h.mark(Some(old.items[0].id));
-        assert_eq!(h.unread(), 49);
-        assert_eq!(old.unread(), 50);
-        h.mark(None);
-        assert_eq!(h.unread(), 0);
-        h.clear();
-        h.push(Card::sample(true));
-        h.mark(Some(old.items[0].id));
-        assert_eq!(h.unread(), 1);
-    }
-    #[test]
-    fn per_app_mute_and_expiry() {
+    fn per_app_mute() {
         std::fs::create_dir_all(crate::daily::root()).unwrap();
-        let mut h = History::default();
+        let mut h = Sources::default();
         let mut a = crate::app::App::new();
         let mut one = Card::sample(false);
         one.app_id = "a".into();
         let mut two = one.clone();
         two.app_id = "b".into();
-        h.push(two.clone());
-        h.push(one.clone());
-        assert!(h.recent());
         a.notices.push(0., one);
         a.notices.push(3., two);
         h.toggle("a", "app", &mut a).unwrap();
         assert_eq!(a.notices.items.len(), 1);
-        assert_eq!(h.unread(), 1);
-        assert!(!h.recent());
-        h.clear();
-        assert!(History::load().muted.contains_key("a"));
+        assert!(Sources::load().muted.contains_key("a"));
         h.toggle("a", "app", &mut a).unwrap();
-        assert!(History::load().muted.is_empty());
-        h.push(Card::sample(true));
-        std::sync::Arc::make_mut(&mut h.items)[0].received -= Duration::from_secs(300);
-        assert!(!h.recent());
-        assert_eq!(h.unread(), 1);
+        assert!(Sources::load().muted.is_empty());
     }
     #[test]
     fn coalesce_and_expire() {
