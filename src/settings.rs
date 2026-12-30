@@ -885,6 +885,18 @@ mod tests {
             )?;
             let mut g = Renderer::new(h, 2.)?;
             let mut a = App::new();
+            a.data.toolbar = 1.;
+            g.render(Motion::new(Mode::Panel).frame(1.), &a.data)?;
+            let pixels = g.capture()?;
+            std::fs::write("target/toolbar46.bgra", &pixels)?;
+            for (_, dx) in crate::tabs::layout(a.data.order, a.data.no_timer) {
+                let x = ((CX + dx) * 2.) as usize;
+                assert!(
+                    (30..54).any(|y| (x - 12..x + 12).any(|i| pixels[(y * 600 + i) * 4] > 110)),
+                    "missing toolbar icon at {dx}"
+                );
+            }
+            a.data.toolbar = 0.;
             a.data.tools.installed = [true; 4];
             a.set(Mode::More);
             let mut p = plugins::Plugins::load(true);

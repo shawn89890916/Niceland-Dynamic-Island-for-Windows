@@ -453,7 +453,7 @@ impl Renderer {
                 dc: dc.clone(),
                 fac,
                 rim,
-                glyphs: Self::lucide(&dc)?,
+                glyphs: Self::phosphor(&dc)?,
                 placeholder: Self::apple_art(&dc),
                 colors: [0xbcbcc4; 2],
                 cover,

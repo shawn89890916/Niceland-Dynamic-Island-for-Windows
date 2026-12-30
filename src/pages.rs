@@ -1,34 +1,34 @@
 impl Renderer {
-    fn lucide(dc: &ID2D1DeviceContext) -> Result<Vec<ID2D1SvgDocument>> {
+    fn phosphor(dc: &ID2D1DeviceContext) -> Result<Vec<ID2D1SvgDocument>> {
         use windows::Win32::UI::Shell::SHCreateMemStream;
         let context = dc.cast::<ID2D1DeviceContext5>()?;
         let sources: [&[u8]; 26] = [
-            include_bytes!("lucide/music.svg"),
-            include_bytes!("lucide/timer.svg"),
-            include_bytes!("lucide/timer-reset.svg"),
-            include_bytes!("lucide/notebook-pen.svg"),
-            include_bytes!("lucide/scroll-text.svg"),
-            include_bytes!("lucide/graduation-cap.svg"),
-            include_bytes!("lucide/pencil.svg"),
-            include_bytes!("lucide/x.svg"),
-            include_bytes!("lucide/plus.svg"),
-            include_bytes!("lucide/clipboard-list.svg"),
-            include_bytes!("lucide/folder-open.svg"),
-            include_bytes!("lucide/layout-grid.svg"),
-            include_bytes!("lucide/settings.svg"),
-            include_bytes!("lucide/activity.svg"),
-            include_bytes!("lucide/search.svg"),
-            include_bytes!("lucide/battery-charging.svg"),
-            include_bytes!("lucide/clock.svg"),
-            include_bytes!("lucide/pie-chart.svg"),
-            include_bytes!("lucide/power.svg"),
-            include_bytes!("lucide/calendar-days.svg"),
-            include_bytes!("lucide/sparkles.svg"),
-            include_bytes!("lucide/bell.svg"),
-            include_bytes!("lucide/droplet.svg"),
-            include_bytes!("lucide/volume-2.svg"),
-            include_bytes!("lucide/sun.svg"),
-            include_bytes!("lucide/store.svg"),
+            include_bytes!("phosphor/music-notes.svg"),
+            include_bytes!("phosphor/timer.svg"),
+            include_bytes!("phosphor/plant.svg"),
+            include_bytes!("phosphor/note-pencil.svg"),
+            include_bytes!("phosphor/scroll.svg"),
+            include_bytes!("phosphor/graduation-cap.svg"),
+            include_bytes!("phosphor/pencil-simple.svg"),
+            include_bytes!("phosphor/x.svg"),
+            include_bytes!("phosphor/plus.svg"),
+            include_bytes!("phosphor/clipboard-text.svg"),
+            include_bytes!("phosphor/folder-open.svg"),
+            include_bytes!("phosphor/squares-four.svg"),
+            include_bytes!("phosphor/gear-six.svg"),
+            include_bytes!("phosphor/pulse.svg"),
+            include_bytes!("phosphor/magnifying-glass.svg"),
+            include_bytes!("phosphor/battery-charging.svg"),
+            include_bytes!("phosphor/clock.svg"),
+            include_bytes!("phosphor/chart-pie-slice.svg"),
+            include_bytes!("phosphor/power.svg"),
+            include_bytes!("phosphor/calendar-dots.svg"),
+            include_bytes!("phosphor/sparkle.svg"),
+            include_bytes!("phosphor/bell-simple.svg"),
+            include_bytes!("phosphor/drop.svg"),
+            include_bytes!("phosphor/speaker-high.svg"),
+            include_bytes!("phosphor/sun.svg"),
+            include_bytes!("phosphor/storefront.svg"),
         ];
         sources
             .into_iter()
@@ -60,10 +60,10 @@ impl Renderer {
             let Ok(root) = svg.GetRoot() else {
                 return;
             };
-            let stroke = windows::core::HSTRING::from(format!("#{c:06x}"));
+            let fill = windows::core::HSTRING::from(format!("#{c:06x}"));
             let _ =
-                root.SetAttributeValue3(w!("stroke"), D2D1_SVG_ATTRIBUTE_STRING_TYPE_SVG, &stroke);
-            let size = if matches!(id, 7 | 8) { 13. } else { 15. };
+                root.SetAttributeValue3(w!("fill"), D2D1_SVG_ATTRIBUTE_STRING_TYPE_SVG, &fill);
+            let size = if matches!(id, 7 | 8) { 14. } else { 17.5 };
             let mut old = Matrix3x2::default();
             dc.GetTransform(&mut old);
             dc.SetTransform(&(matrix(size / 24., x - size / 2., y - size / 2.) * old));

@@ -4,7 +4,7 @@ The most faithful macOS Dynamic Island for Windows.
 
 Niceland is an independent Windows desktop widget built in Rust. It puts media controls, timers and notifications at the top of your screen. The island splits when music and a timer are active together and merges when one stops.
 
-**M4 preview · 0.4.5** · Windows x64 · Direct2D and DirectComposition
+**M4 preview · 0.4.6** · Windows x64 · Direct2D and DirectComposition
 
 ## Try it
 
@@ -36,4 +36,4 @@ This preview has no public update feed.
 
 See [LICENSE](LICENSE) for the GNU GPL v3 terms. Application icons identify their respective products and belong to their owners. Niceland is an independent project and is not affiliated with Apple, Microsoft or the developers of the featured apps.
 
-Interface icons from [Lucide](https://lucide.dev/) v1.64.0 are distributed under the [included license](src/lucide/LICENSE).
+Interface icons from [Phosphor](https://phosphoricons.com/) v2.1.1 are distributed under the [included license](src/phosphor/LICENSE).
