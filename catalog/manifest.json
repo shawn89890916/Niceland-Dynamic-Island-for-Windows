@@ -1,0 +1,1 @@
+{"id":"IslandMotion.addons","target":"windows-x86_64","version":"1.0.0","sha256":"908cede8db9bc8fc681aa5671a55bca6b0d7dad823d2ab0d4e30bbe12189461f","size":257024,"protocol":1,"plugins":["clock","year","uptime","week"],"permissions":["system-time","uptime"],"config":1}
