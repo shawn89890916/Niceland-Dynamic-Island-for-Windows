@@ -32,10 +32,11 @@ impl Renderer {
         }
     }
     fn art(&self, x: f32, y: f32, size: f32, track: usize) {
-        if track == 0 || (track >= 4 && self.live_art[track - 4].is_some()) {
+        // Slots 0..4 are bundled demo media. Live sessions always use slots 4 and 5.
+        if track < 4 || self.live_art[track - 4].is_some() {
             unsafe {
                 self.dc.DrawBitmap(
-                    if track == 0 {
+                    if track < 4 {
                         &self.cover
                     } else {
                         self.live_art[track - 4].as_ref().unwrap()
@@ -124,38 +125,32 @@ impl Renderer {
         Ok(())
     }
     fn transport(&self, y: f32, d: &Data) -> Result<()> {
-        let t = d.play_mix.clamp(0., 1.);
-        let k = 1.72
-            * d.press.scale(Hit::Play)
-            * (1. - 0.11 * (std::f32::consts::PI * t).sin() + 0.6 * (d.play_mix - t).abs());
-        if t >= 0.999 || t <= 0.001 {
-            return self.play(CX, y, t > 0.5, k, WHITE);
-        }
-        for (i, (left, right, high, low)) in [(-4.16, 0.35, 6.24, 3.54), (0.3, 6.24, 3.56, 0.)]
-            .into_iter()
-            .enumerate()
-        {
-            let a = mix(left, if i == 0 { -5. } else { 1. }, t);
-            let b = mix(right, if i == 0 { -1. } else { 5. }, t);
-            let h = mix(high, 7., t);
-            let l = mix(low, 7., t);
-            let pts = [(a, -h), (b, -l), (b, l), (a, h)];
-            let mut path = Vec::with_capacity(24);
-            for j in 0..4 {
-                let (x, z) = pts[j];
-                let (u, v) = pts[(j + 3) % 4];
-                let (p, q) = pts[(j + 1) % 4];
-                for n in 0..6 {
-                    let f = n as f32 / 5.;
-                    let s = 0.2 * (1. - f).powi(2);
-                    let r = 0.2 * f * f;
-                    path.push(point(
-                        CX + k * (x + s * (u - x) + r * (p - x)),
-                        y + k * (z + s * (v - z) + r * (q - z)),
-                    ));
-                }
+        let k = 1.72 * d.press.scale(Hit::Play);
+        for (on, t) in [(false, 1. - d.play_mix), (true, d.play_mix)] {
+            if t <= 0.001 {
+                continue;
             }
-            self.poly(&path, WHITE)?;
+            let angle = if on == d.playing { -30. } else { 30. } * (1. - t);
+            unsafe {
+                let mut old = Matrix3x2::default();
+                self.dc.GetTransform(&mut old);
+                self.dc.SetTransform(
+                    &(Matrix3x2::rotation_around(angle, Vector2 { X: CX, Y: y }) * old),
+                );
+                self.dc.PushLayer(
+                    &D2D1_LAYER_PARAMETERS1 {
+                        contentBounds: rect(0., 0., W, H),
+                        maskTransform: matrix(1., 0., 0.),
+                        opacity: t.min(1.),
+                        ..Default::default()
+                    },
+                    None,
+                );
+                let result = self.play(CX, y, on, k * (0.4 + 0.6 * t), WHITE);
+                self.dc.PopLayer();
+                self.dc.SetTransform(&old);
+                result?;
+            }
         }
         Ok(())
     }
@@ -251,12 +246,24 @@ impl Renderer {
                 track,
             );
         };
-        if (0.0..0.4).contains(&dt) && !f.shared_art {
-            let fade = smooth(dt / 0.175);
+        if (0.0..0.45).contains(&dt) && !f.shared_art {
+            let fade = artwork_phase(dt);
             let (travel, _) = spring(1., 0., 0., 29., 0.75, dt);
-            for (track, opacity, x) in [
-                (d.previous_track, 1. - fade, -13. * fade),
-                (d.track, fade, 15. * travel),
+            for (track, opacity, scale) in [
+                (
+                    d.previous_track,
+                    if self
+                        .live_art
+                        .get(d.track.wrapping_sub(4))
+                        .is_some_and(Option::is_none)
+                    {
+                        1. - fade
+                    } else {
+                        1.
+                    },
+                    1.,
+                ),
+                (d.track, fade, 1.25 - 0.25 * fade),
             ] {
                 if opacity < 0.002 {
                     continue;
@@ -272,7 +279,16 @@ impl Renderer {
                         None,
                     );
                 }
-                cover(self, track, d.direction * x, 1. - 0.19 * (x / 15.).abs());
+                unsafe {
+                    self.dc.PushAxisAlignedClip(
+                        &rect(l + 15., COVER_Y, self.cover_size(), self.cover_size()),
+                        D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+                    );
+                }
+                cover(self, track, 0., scale);
+                unsafe {
+                    self.dc.PopAxisAlignedClip();
+                }
                 unsafe {
                     self.dc.PopLayer();
                 }
@@ -466,7 +482,7 @@ impl Renderer {
                 }
             }
             Mode::Panel => {
-                if !f.shared_art && !(0. ..0.32).contains(&(d.time - d.switch_start)) {
+                if !f.shared_art && !(0. ..0.45).contains(&(d.time - d.switch_start)) {
                     self.panel_header(f, d)?;
                 }
                 let pos = d.pos as u32;

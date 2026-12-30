@@ -43,19 +43,6 @@ impl Renderer {
     }
     fn mono_mark(&self, id: usize, x: f32, y: f32, c: u32) {
         match id {
-            20 => {
-                for (dx, dy, r) in [(-1., 1., 5.5), (4.5, -4., 2.)] {
-                    let mut prev = None;
-                    for n in 0..=32 {
-                        let (s, b) = (std::f32::consts::TAU * n as f32 / 32.).sin_cos();
-                        let p = (x + dx + s.powi(3) * r, y + dy + b.powi(3) * r);
-                        if let Some(q) = prev {
-                            self.line(q, p, 1.25, c);
-                        }
-                        prev = Some(p);
-                    }
-                }
-            }
             21..=23 => unsafe {
                 self.dc.DrawBitmap(
                     &self.marks[id - 21],
@@ -66,60 +53,6 @@ impl Renderer {
                     None,
                 );
             },
-            24 => {
-                let pts = [
-                    (-5., 2.),
-                    (-4., -1.),
-                    (-3.6, -3.5),
-                    (-2., -5.),
-                    (0., -5.5),
-                    (2., -5.),
-                    (3.6, -3.5),
-                    (4., -1.),
-                    (5., 2.),
-                    (5., 3.),
-                    (-5., 3.),
-                    (-5., 2.),
-                ];
-                for pair in pts.windows(2) {
-                    self.line(
-                        (x + pair[0].0, y + pair[0].1),
-                        (x + pair[1].0, y + pair[1].1),
-                        1.3,
-                        c,
-                    );
-                }
-                self.line((x - 1., y + 5.3), (x + 1., y + 5.3), 1.5, c);
-                self.dot(x, y - 6., 0.9, c);
-            }
-            25 => {
-                let mut p = (x, y - 6.);
-                for i in 1..=32 {
-                    let (s, b) = (i as f32 * std::f32::consts::TAU / 32.).sin_cos();
-                    let q = (x + s * (4.3 - 1.4 * b), y - b * 5.7);
-                    self.line(p, q, 1.35, c);
-                    p = q;
-                }
-                self.line((x - 2., y + 1.), (x - 1., y + 3.), 1., c);
-            }
-            26 => {
-                for (j, n) in [2., 4., 6., 3.].iter().enumerate() {
-                    let u = x - 5. + 3.3 * j as f32;
-                    self.line((u, y - n), (u, y + n), 1.6, c);
-                }
-            }
-            27 => {
-                self.arc(x, y, 3., 1., 1.2, c);
-                for i in 0..8 {
-                    let (s, b) = (i as f32 * std::f32::consts::FRAC_PI_4).sin_cos();
-                    self.line(
-                        (x + 4.8 * s, y + 4.8 * b),
-                        (x + 6.5 * s, y + 6.5 * b),
-                        1.3,
-                        c,
-                    );
-                }
-            }
             _ => self.symbol(id, x, y, c),
         }
     }

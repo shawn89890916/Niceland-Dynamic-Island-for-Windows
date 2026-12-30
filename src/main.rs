@@ -1896,7 +1896,7 @@ fn check_transitions(renderer: &mut Renderer) -> Result<()> {
     a.click(CX + 62. * PANEL_SCALE, TOP + 108. * PANEL_SCALE);
     assert_eq!(a.data.track, 1);
     assert_eq!(a.motion.target, Mode::Panel);
-    for i in 0..21 {
+    for i in 0..31 {
         a.advance(2. + i as f64 / 60.);
         let f = a.interactive(CX, 65., false);
         renderer.render(f, &a.data)?;

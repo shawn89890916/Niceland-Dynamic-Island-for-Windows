@@ -58,10 +58,7 @@ impl Renderer {
         match m {
             Mode::More => {
                 self.tool_text("更多组件", 27., 17., 94., (12, true), white)?;
-                self.pill(217., 13.5, 12., 9.5, 2.3, dim);
-                self.pill(218.4, 14.9, 9.2, 7., 1.1, 0);
-                self.arc(223., 13.3, 2.8, 1., 1.3, dim);
-                self.pill(219., 14.9, 8., 2.2, 0.5, 0);
+                self.symbol(28, 223., 17., white);
                 self.symbol(12, 261., 17., white);
                 for (i, id) in t.more_items().enumerate() {
                     let (label, icon, _) = crate::tabs::ITEMS[id];

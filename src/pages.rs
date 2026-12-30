@@ -1,208 +1,74 @@
 impl Renderer {
+    fn lucide(dc: &ID2D1DeviceContext) -> Result<Vec<ID2D1SvgDocument>> {
+        use windows::Win32::UI::Shell::SHCreateMemStream;
+        let context = dc.cast::<ID2D1DeviceContext5>()?;
+        let sources: [&[u8]; 26] = [
+            include_bytes!("lucide/music.svg"),
+            include_bytes!("lucide/timer.svg"),
+            include_bytes!("lucide/timer-reset.svg"),
+            include_bytes!("lucide/notebook-pen.svg"),
+            include_bytes!("lucide/scroll-text.svg"),
+            include_bytes!("lucide/graduation-cap.svg"),
+            include_bytes!("lucide/pencil.svg"),
+            include_bytes!("lucide/x.svg"),
+            include_bytes!("lucide/plus.svg"),
+            include_bytes!("lucide/clipboard-list.svg"),
+            include_bytes!("lucide/folder-open.svg"),
+            include_bytes!("lucide/layout-grid.svg"),
+            include_bytes!("lucide/settings.svg"),
+            include_bytes!("lucide/activity.svg"),
+            include_bytes!("lucide/search.svg"),
+            include_bytes!("lucide/battery-charging.svg"),
+            include_bytes!("lucide/clock.svg"),
+            include_bytes!("lucide/pie-chart.svg"),
+            include_bytes!("lucide/power.svg"),
+            include_bytes!("lucide/calendar-days.svg"),
+            include_bytes!("lucide/sparkles.svg"),
+            include_bytes!("lucide/bell.svg"),
+            include_bytes!("lucide/droplet.svg"),
+            include_bytes!("lucide/volume-2.svg"),
+            include_bytes!("lucide/sun.svg"),
+            include_bytes!("lucide/store.svg"),
+        ];
+        sources
+            .into_iter()
+            .map(|bytes| unsafe {
+                let stream =
+                    SHCreateMemStream(Some(bytes)).ok_or_else(windows::core::Error::from_thread)?;
+                context.CreateSvgDocument(
+                    &stream,
+                    D2D_SIZE_F {
+                        width: 24.,
+                        height: 24.,
+                    },
+                )
+            })
+            .collect()
+    }
     fn symbol(&self, id: usize, x: f32, y: f32, c: u32) {
-        let path = |points: &[(f32, f32)]| {
-            for p in points.windows(2) {
-                self.line((x + p[0].0, y + p[0].1), (x + p[1].0, y + p[1].1), 1.3, c);
-            }
+        if (21..=23).contains(&id) {
+            self.mono_mark(id, x, y, c);
+            return;
+        }
+        let Some(svg) = self.glyphs.get(if id >= 24 { id - 3 } else { id }) else {
+            return;
         };
-        match id {
-            0 => {
-                path(&[(-3., 3.6), (-3., -4.), (5., -5.5), (5., 2.)]);
-                path(&[(-3., -2.2), (5., -3.7)]);
-                for (a, b) in [(-4.4, 3.8), (3.6, 2.4)] {
-                    self.pill(x + a - 2., y + b - 1.65, 4., 3.35, 1.6, c);
-                }
-            }
-            1 => {
-                self.arc(x, y + 1., 5., 1., 1.25, c);
-                path(&[(-1.6, -6.), (1.6, -6.)]);
-                path(&[(0., 1.), (2.1, -1.25)]);
-                path(&[(3.6, -2.7), (4.8, -4.)]);
-            }
-            2 => {
-                path(&[
-                    (-0.1, -2.8),
-                    (-2.8, -3.6),
-                    (-4.9, -2.7),
-                    (-6., -0.7),
-                    (-5.8, 2.1),
-                    (-4.6, 4.2),
-                    (-2.6, 5.5),
-                    (0., 5.2),
-                    (2.6, 5.5),
-                    (4.6, 4.2),
-                    (5.8, 2.1),
-                    (6., -0.7),
-                    (4.9, -2.7),
-                    (2.8, -3.6),
-                    (-0.1, -2.8),
-                ]);
-                path(&[
-                    (-3.1, -5.8),
-                    (-1.2, -5.),
-                    (0., -3.),
-                    (1.5, -5.4),
-                    (3.1, -6.),
-                ]);
-                path(&[(-2.8, -0.9), (-3.4, 0.5)]);
-            }
-            3 => {
-                path(&[
-                    (-4., -5.4),
-                    (4.2, -5.4),
-                    (5.4, -4.2),
-                    (5.4, 1.5),
-                    (1.4, 5.5),
-                    (-4., 5.5),
-                    (-5.3, 4.2),
-                    (-5.3, -4.2),
-                    (-4., -5.4),
-                ]);
-                path(&[(1.4, 5.5), (1.4, 1.5), (5.4, 1.5)]);
-                path(&[(-2.5, -2.), (2.2, -2.)]);
-                path(&[(-2.5, 0.45), (-0.8, 0.45)]);
-            }
-            4 => {
-                path(&[
-                    (-6., -2.4),
-                    (-6., -4.),
-                    (-4.8, -5.3),
-                    (3.5, -5.3),
-                    (4.6, -4.2),
-                    (4.6, 3.),
-                ]);
-                path(&[
-                    (-4.1, -5.),
-                    (-4.1, 4.1),
-                    (-3., 5.3),
-                    (4.5, 5.3),
-                    (6., 4.),
-                    (6., 2.7),
-                    (-1., 2.7),
-                    (-1., 4.),
-                    (-2.5, 5.3),
-                ]);
-                path(&[(-1.6, -2.5), (2., -2.5)]);
-                path(&[(-1.6, 0.), (1., 0.)]);
-            }
-            5 => {
-                path(&[
-                    (-7., -2.),
-                    (0., -5.5),
-                    (7., -2.),
-                    (0., 1.4),
-                    (-7., -2.),
-                    (-7., 3.),
-                ]);
-                path(&[(-4., 0.), (-4., 3.3), (0., 5.), (4., 3.3), (4., 0.)]);
-            }
-            6 => {
-                path(&[
-                    (-5., 3.),
-                    (-4., 0.6),
-                    (2.7, -5.5),
-                    (5., -3.2),
-                    (-1.4, 3.),
-                    (-5., 4.),
-                    (-5., 3.),
-                ]);
-                path(&[(1., 5.), (5., 5.)]);
-            }
-            7 => {
-                path(&[(-3.4, -3.4), (3.4, 3.4)]);
-                path(&[(3.4, -3.4), (-3.4, 3.4)]);
-            }
-            8 => {
-                path(&[(-4., 0.), (4., 0.)]);
-                path(&[(0., -4.), (0., 4.)]);
-            }
-            9 => {
-                path(&[
-                    (-2., -4.),
-                    (-5., -4.),
-                    (-5., 5.5),
-                    (5., 5.5),
-                    (5., -4.),
-                    (2., -4.),
-                ]);
-                self.pill(x - 2.5, y - 6., 5., 3.6, 1.2, c);
-                path(&[(-2.5, 0.), (2.5, 0.)]);
-                path(&[(-2.5, 2.5), (1., 2.5)]);
-            }
-            10 => {
-                path(&[
-                    (-6., 4.5),
-                    (-6., -4.5),
-                    (-1.7, -4.5),
-                    (0., -2.5),
-                    (6., -2.5),
-                    (6., 4.5),
-                    (-6., 4.5),
-                ]);
-                path(&[(-6., -1.2), (6., -1.2)]);
-            }
-            11 => {
-                for dx in [-5.2, 1.] {
-                    for dy in [-5.2, 1.] {
-                        self.pill(x + dx, y + dy, 4.2, 4.2, 1., c);
-                    }
-                }
-            }
-            12 => {
-                self.arc(x, y, 4.3, 1., 1.5, c);
-                self.arc(x, y, 1.6, 1., 1., c);
-                for i in 0..8 {
-                    let (a, b) = (i as f32 * std::f32::consts::FRAC_PI_4).sin_cos();
-                    self.line((x + 4. * a, y + 4. * b), (x + 6. * a, y + 6. * b), 1.65, c);
-                }
-            }
-            13 => {
-                path(&[
-                    (-6., 0.),
-                    (-3.5, 0.),
-                    (-1.7, -5.),
-                    (1.3, 5.),
-                    (3., 0.),
-                    (6., 0.),
-                ]);
-            }
-            14 => {
-                self.arc(x - 1., y - 1., 4.3, 1., 1.4, c);
-                path(&[(2., 2.), (5.5, 5.5)]);
-            }
-            15 => {
-                path(&[(-6., -3.5), (4., -3.5), (4., 3.5), (-6., 3.5), (-6., -3.5)]);
-                path(&[(6., -1.), (6., 1.)]);
-                self.pill(x - 4.5, y - 2., 5., 4., 0.8, c);
-            }
-            16 => {
-                self.arc(x, y, 5.8, 1., 1.3, c);
-                path(&[(0., -3.5), (0., 0.), (2.6, 1.6)]);
-            }
-            17 => {
-                self.arc(x, y, 5.3, 0.78, 2., c);
-                self.dot(x, y, 1.2, c);
-            }
-            18 => {
-                path(&[(0., -6.), (0., 0.)]);
-                for j in 0..24 {
-                    let at = |n: f32| {
-                        let (s, b) = (0.64 + n * 5. / 24.).sin_cos();
-                        (x + s * 5.3, y - b * 5.3)
-                    };
-                    self.line(at(j as f32), at(j as f32 + 1.), 1.35, c);
-                }
-            }
-            19 => {
-                path(&[(-5.6, -4.), (5.6, -4.), (5.6, 5.), (-5.6, 5.), (-5.6, -4.)]);
-                path(&[(-5., -1.), (5., -1.)]);
-                for dx in [-3., 3.] {
-                    self.line((x + dx, y - 6.), (x + dx, y - 3.), 1.4, c);
-                }
-                self.dot(x, y + 2., 1.1, c);
-            }
-            20..=27 => self.mono_mark(id, x, y, c),
-            _ => {}
+        unsafe {
+            let Ok(dc) = self.dc.cast::<ID2D1DeviceContext5>() else {
+                return;
+            };
+            let Ok(root) = svg.GetRoot() else {
+                return;
+            };
+            let stroke = windows::core::HSTRING::from(format!("#{c:06x}"));
+            let _ =
+                root.SetAttributeValue3(w!("stroke"), D2D1_SVG_ATTRIBUTE_STRING_TYPE_SVG, &stroke);
+            let size = if matches!(id, 7 | 8) { 13. } else { 15. };
+            let mut old = Matrix3x2::default();
+            dc.GetTransform(&mut old);
+            dc.SetTransform(&(matrix(size / 24., x - size / 2., y - size / 2.) * old));
+            dc.DrawSvgDocument(svg);
+            dc.SetTransform(&old);
         }
     }
     fn daily_page(&mut self, m: Mode, data: &Data) -> Result<()> {

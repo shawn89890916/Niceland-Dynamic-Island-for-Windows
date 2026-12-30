@@ -151,8 +151,8 @@ impl App {
             d.play_mix,
             d.play_speed,
             goal,
-            26.,
-            0.72,
+            500_f32.sqrt(),
+            14. / 500_f32.sqrt(),
             dt.clamp(0., 1.) as f32 * self.speed as f32,
         );
         if self.reduced || ((d.play_mix - goal).abs() < 0.001 && d.play_speed.abs() < 0.025) {
@@ -481,7 +481,7 @@ impl App {
             down && self.drag.is_none(),
             self.reduced,
         );
-        if (self.data.time - self.data.switch_start < 0.4 || self.data.play_speed != 0.)
+        if (self.data.time - self.data.switch_start < 0.45 || self.data.play_speed != 0.)
             && matches!(f.content, Panel | Music | Dual)
             && !self.reduced
         {

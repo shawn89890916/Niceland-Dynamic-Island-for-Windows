@@ -62,6 +62,7 @@ pub struct Renderer {
     _target: IDCompositionTarget,
     _visual: IDCompositionVisual,
     canvas: ID2D1Bitmap1,
+    glyphs: Vec<ID2D1SvgDocument>,
     placeholder: Option<(ID2D1DeviceContext5, ID2D1SvgDocument)>,
     colors: [u32; 2],
     cover: ID2D1Bitmap1,
@@ -108,6 +109,15 @@ pub struct Data {
     pub volume: f32,
     pub light: f32,
     pub time: f32,
+}
+fn artwork_phase(dt: f32) -> f32 {
+    let x = (dt / 0.45).clamp(0., 1.);
+    let mut t = x;
+    for _ in 0..5 {
+        let curve = t * (0.6 + t * (-0.3 + 0.7 * t));
+        t = (t - (curve - x) / (0.6 - 0.6 * t + 2.1 * t * t)).clamp(0., 1.);
+    }
+    t * (2.7 + t * (-2.4 + 0.7 * t))
 }
 impl Data {
     pub fn progress(&self) -> f32 {
@@ -443,6 +453,7 @@ impl Renderer {
                 dc: dc.clone(),
                 fac,
                 rim,
+                glyphs: Self::lucide(&dc)?,
                 placeholder: Self::apple_art(&dc),
                 colors: [0xbcbcc4; 2],
                 cover,
@@ -762,10 +773,10 @@ impl Renderer {
                 } else if size > 0.2 {
                     let x = g.left() + mix(7., 15. * PANEL_SCALE, u) + inset;
                     let y = TOP + lift + mix(center - 8.5, COVER_Y * PANEL_SCALE, u) + inset;
-                    let fade = smooth((d.time - d.switch_start) / 0.18);
+                    let fade = artwork_phase(d.time - d.switch_start);
                     let base = size * (0.87 + 0.13 * d.play_mix);
                     if fade < 1. {
-                        let old = base * (1. - 0.28 * fade);
+                        let old = base;
                         self.album(
                             d,
                             x + (size - old) / 2.,
@@ -783,7 +794,11 @@ impl Renderer {
                             None,
                         );
                     }
-                    let new_size = base * (0.76 + 0.24 * fade);
+                    let new_size = base * (1.25 - 0.25 * fade);
+                    self.dc.PushAxisAlignedClip(
+                        &rect(x, y, size, size),
+                        D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+                    );
                     self.album(
                         d,
                         x + (size - new_size) / 2.,
@@ -791,6 +806,7 @@ impl Renderer {
                         new_size,
                         d.track,
                     );
+                    self.dc.PopAxisAlignedClip();
                     if fade < 1. {
                         self.dc.PopLayer();
                     }
@@ -847,7 +863,7 @@ impl Renderer {
                 self.dc.Clear(Some(&blank));
             }
             let elapsed = d.time - d.switch_start;
-            if f.content == Mode::Panel && !f.shared_art && (0. ..0.32).contains(&elapsed) {
+            if f.content == Mode::Panel && !f.shared_art && (0. ..0.45).contains(&elapsed) {
                 let end = Mode::Panel.layout();
                 let k = (g.w / end.w)
                     .min(g.h / end.h)
@@ -866,7 +882,7 @@ impl Renderer {
                 } else {
                     1. - smooth((elapsed - 0.067) / 0.156)
                 };
-                self.composite(f.g, f.blur.max(blur * 2.6), a)?;
+                self.composite(f.g, f.blur.max(blur * 3.6), a)?;
                 if blurred {
                     self.dc.SetTarget(&self.ink);
                     self.dc.Clear(Some(&blank));
