@@ -243,6 +243,7 @@ impl Renderer {
                 }
             }
             Mode::Memo => {
+                self.links.clear();
                 self.label(
                     "灵动速记",
                     left,
@@ -333,35 +334,7 @@ impl Renderer {
                     } else {
                         self.pill(left + 9., y - 4., 8., 8., 1.8, 0x151518);
                     }
-                    let (body, tag) = text
-                        .rsplit_once(" #")
-                        .filter(|(_, t)| !t.is_empty() && t.chars().count() < 7)
-                        .map_or((text, None), |(b, t)| (b, Some(t)));
-                    let tw = tag.map_or(0., |t| t.chars().count() as f32 * 10.5 + 19.);
-                    let size = if data.tools.prefs.large_notes { 14 } else { 11 };
-                    let estimate = body
-                        .chars()
-                        .map(|c| if c.is_ascii() { 6. } else { 11.5 })
-                        .sum::<f32>();
-                    let estimate = estimate * size as f32 / 11.;
-                    let available = width - 76. - tw;
-                    let tx = left + 25.;
-                    self.text(
-                        body,
-                        tx,
-                        y,
-                        available,
-                        (size, false),
-                        if done { 0x86868e } else { WHITE },
-                    )?;
-                    if done && data.tools.prefs.strike {
-                        self.line((tx, y), (tx + estimate.min(available), y), 0.8, dim);
-                    }
-                    if let Some(tag) = tag {
-                        let a = tx + estimate.min(available) + 5.;
-                        self.pill(a, y - 7.5, tw, 15., 4., 0x11222d);
-                        self.text(&format!("#{tag}"), a + 4., y, tw - 6., (10, true), 0x7dd3fc)?;
-                    }
+                    self.memo_line((left + 25., y, width - 76.), d.offset + i, line, text, data)?;
                     self.symbol(6, right - 34., y, dim);
                     self.symbol(7, right - 12., y, dim);
                 }

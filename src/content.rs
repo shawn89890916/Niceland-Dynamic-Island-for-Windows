@@ -409,6 +409,42 @@ impl Renderer {
                     self.text(name, x + 24., 41., 66., (11, false), 0x9999a2)?;
                     self.text(&value, x + 24., 59., 67., (13, true), WHITE)?;
                 }
+                if let Some(b) = d.tools.buds {
+                    for (i, name) in ["左", "右", "盒"].into_iter().enumerate() {
+                        let x = l + 16. + 79. * i as f32;
+                        let elapsed = (d.time - d.tools.buds_changed - i as f32 * 0.025).max(0.);
+                        let y = 94. + crate::motion::spring(5., 0., 0., 28., 0.82, elapsed).0;
+                        self.pill(x, y - 12., 75., 24., 12., 0x161719);
+                        self.tool_text(name, x + 8., y, 14., (10, true), 0xa9a9b0)?;
+                        let level = b.cells[i];
+                        let tint = if level.is_some_and(|v| v <= 20) {
+                            0xff695f
+                        } else {
+                            0x53de91
+                        };
+                        self.tool_text(
+                            &level.map_or("—".into(), |v| format!("{v}%")),
+                            x + 23.,
+                            y,
+                            36.,
+                            (11, true),
+                            if level.is_some() { tint } else { 0x8d8d92 },
+                        )?;
+                        if b.charging[i] && level.is_some() {
+                            self.symbol(15, x + 64., y, tint);
+                        }
+                    }
+                } else {
+                    self.symbol(26, l + 26., 94., 0xa7a7ae);
+                    let name = if !d.tools.prefs.activity[1] {
+                        "蓝牙提醒已关闭"
+                    } else if d.tools.audio_name.is_empty() {
+                        "未检测到蓝牙音频设备"
+                    } else {
+                        &d.tools.audio_name
+                    };
+                    self.tool_text(name, l + 42., 94., 201., (11, false), 0xb0b0b8)?;
+                }
             }
             Mode::Notice => {
                 let card = &d.card;

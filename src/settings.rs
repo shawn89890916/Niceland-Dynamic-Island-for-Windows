@@ -974,6 +974,27 @@ mod tests {
             g.render(Motion::new(Mode::Panel).frame(1.), &a.data)?;
             std::fs::write("target/mixer.bgra", g.capture()?)?;
             a.data.mix.open = false;
+            a.data.tools.agent.select(1);
+            a.data.tools.agent.change = 0.;
+            a.data.tools.approval.current = Some(crate::approval::demo());
+            a.data.tools.approval.since = -1.;
+            a.data.daily.notes = vec![
+                "- [ ] **设计** *交互* #灵感 #项目".into(),
+                "🎧 [查看说明](https://example.org)  `cargo test`".into(),
+                "- [x] 已完成 ~~旧方案~~".into(),
+            ];
+            a.data.tools.buds =
+                crate::buds::parse(&[7, 14, 0, 20, 32, 32, 0x89, 0x46, 0, 0, 0, 0, 0, 0, 0, 0]);
+            a.data.tools.buds_changed = -1.;
+            for mode in [Mode::Memo, Mode::Agents, Mode::Status] {
+                g.render(Motion::new(mode).frame(1.), &a.data)?;
+                std::fs::write(format!("target/{mode:?}410.bgra"), g.capture()?)?;
+                if mode == Mode::Memo {
+                    assert!((40..225).any(|x| g.memo_link(&a.data, x as f32, 104.).is_some()));
+                }
+            }
+            a.data.tools.approval.current = None;
+            a.data.tools.agent = Default::default();
             a.data.card = notices::Card::sample(false);
             g.render(Motion::new(Mode::Notice).frame(1.), &a.data)?;
             std::fs::write("target/notice37.bgra", g.capture()?)?;

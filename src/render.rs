@@ -45,7 +45,17 @@ fn matrix(s: f32, x: f32, y: f32) -> Matrix3x2 {
         ..Default::default()
     }
 }
+struct LinkRow {
+    index: usize,
+    source: String,
+    x: f32,
+    y: f32,
+    w: f32,
+    layout: IDWriteTextLayout,
+    line: crate::inline::Line,
+}
 pub struct Renderer {
+    links: Vec<LinkRow>,
     dc: ID2D1DeviceContext,
     fac: ID2D1Factory1,
     rim: ID2D1LinearGradientBrush,
@@ -465,6 +475,7 @@ impl Renderer {
                 harmony: available(w!("HarmonyOS Sans SC")),
                 variable: available(w!("Segoe UI Variable Text")),
                 marks,
+                links: Vec::new(),
                 app_icons: Vec::new(),
                 dw,
                 fonts: HashMap::new(),
@@ -1025,6 +1036,7 @@ impl Renderer {
 }
 include!("content.rs");
 include!("pages.rs");
+include!("memo_page.rs");
 include!("tools_page.rs");
 include!("settings_page.rs");
 include!("agent_page.rs");

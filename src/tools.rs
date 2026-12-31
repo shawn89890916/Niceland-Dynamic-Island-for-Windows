@@ -39,7 +39,11 @@ pub struct Tools {
     pub installed: [bool; 4],
     pub no_timer: bool,
     pub launch: Option<usize>,
+    pub buds: Option<crate::buds::Buds>,
+    pub buds_changed: f32,
+    pub audio_name: String,
     pub library: crate::library::Panel,
+    pub approval: crate::approval::Desk,
     pub agent: crate::agents::Panel,
     pub prefs: crate::options::Options,
     pub window: Option<usize>,
@@ -335,6 +339,9 @@ impl Tools {
         if !(23. ..277.).contains(&x) {
             return None;
         }
+        if m == Agents {
+            return crate::approval::hit(x, y);
+        }
         let col = |n| ((x - 23.) / (254. / n as f32)) as usize;
         match m {
             Everything | Obsidian if (62. ..202.).contains(&y) => Some(((y - 62.) / 35.) as usize),
@@ -441,6 +448,16 @@ impl Tools {
                     2
                 });
                 a.dirty = true;
+            }
+            Agents
+                if t.agent.shown == 1
+                    && t.approval.current.is_some()
+                    && (146. ..204.).contains(&y) =>
+            {
+                if let Some(code) = hit {
+                    t.approval.choose(code as u8);
+                    a.dirty = true;
+                }
             }
             Agents if head && x > 239. => {
                 t.window = Some(22);

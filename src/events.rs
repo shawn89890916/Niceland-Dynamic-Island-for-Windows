@@ -141,11 +141,16 @@ fn changes(old: &Headsets, next: &Headsets) -> Vec<Card> {
     cards
 }
 pub struct Feed {
+    cache: std::sync::Arc<
+        std::sync::Mutex<std::collections::HashMap<u64, (std::time::Instant, crate::buds::Buds)>>,
+    >,
+    names: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
     rx: Receiver<(usize, Card)>,
     enabled: std::sync::Arc<std::sync::atomic::AtomicU8>,
 }
 impl Feed {
     pub fn poll(&self, a: &mut crate::App, live: bool) {
+        let now = a.wall();
         let flags = a.data.tools.prefs.activity;
         let mask = if live {
             u8::from(flags[0]) | u8::from(flags[1]) << 1
@@ -154,6 +159,34 @@ impl Feed {
         };
         self.enabled
             .store(mask, std::sync::atomic::Ordering::Relaxed);
+        if let Ok(names) = self.names.try_lock() {
+            let buds = if mask & 2 != 0 {
+                crate::buds::matching(&self.cache, &names)
+            } else {
+                None
+            };
+            let name = if mask & 2 != 0 {
+                names.first().map_or("", String::as_str)
+            } else {
+                ""
+            };
+            let t = &mut a.data.tools;
+            if let (Some(last),Some(current))=(t.buds,buds)&&let Some(side)=(0..3).find(|&j|matches!((last.cells[j],current.cells[j]),(Some(old),Some(new)) if !current.charging[j]&&[10,20].iter().any(|n|old>*n&&new<=*n))){
+ let label=["左耳","右耳","充电盒"][side];
+ let value=current.cells[side].unwrap_or_default();
+
+ a.notices.push(now,alert("蓝牙音频",&format!("{label}电量偏低"),format!("剩余 {value}%")));
+}
+            if t.buds != buds || t.audio_name != name {
+                t.audio_name = name.to_string();
+                t.buds = buds;
+                t.buds_changed = if a.reduced { -2. } else { a.data.time };
+                a.dirty = true;
+            }
+            if a.motion.target == crate::Mode::Status && a.data.time - t.buds_changed < 0.5 {
+                a.dirty = true;
+            }
+        }
         while let Ok((kind, card)) = self.rx.try_recv() {
             if mask & (1 << kind) != 0 {
                 a.notices.push(a.wall(), card);
@@ -168,6 +201,9 @@ pub fn start() -> Feed {
     };
     let (tx, rx) = mpsc::channel();
     let enabled = Arc::new(AtomicU8::new(0));
+    let cache = crate::buds::start(enabled.clone());
+    let names = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let outputs = names.clone();
     let power_mask = enabled.clone();
     let audio_mask = enabled.clone();
     let power_tx = tx.clone();
@@ -196,7 +232,13 @@ pub fn start() -> Feed {
             if audio_mask.load(Ordering::Relaxed) & 2 == 0 {
                 baseline = false;
                 known.clear();
+                if let Ok(mut n) = outputs.lock() {
+                    n.clear();
+                }
             } else if let Ok(next) = connected(&known, tick) {
+                if let Ok(mut n) = outputs.lock() {
+                    *n = next.values().map(|(name, _)| name.to_lowercase()).collect();
+                }
                 if baseline {
                     for card in changes(&known, &next) {
                         if tx.send((1, card)).is_err() {
@@ -210,7 +252,12 @@ pub fn start() -> Feed {
             std::thread::sleep(Duration::from_secs(3));
         }
     });
-    Feed { rx, enabled }
+    Feed {
+        rx,
+        enabled,
+        cache,
+        names,
+    }
 }
 #[test]
 fn transitions_only() {

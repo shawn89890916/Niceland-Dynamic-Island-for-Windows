@@ -128,6 +128,86 @@ impl Renderer {
             self.mono_mark(21 + j, x + 13., 45.5, c);
             self.tool_text(NAMES[j], x + 24., 45.5, w - 26., (11, i == j), c)?;
         }
+        if let Some(p) = &d.tools.approval.current {
+            if i != 1 {
+                self.dot(170., 40., 3., 0xffa35b);
+            } else {
+                let y = crate::motion::spring(
+                    6.,
+                    0.,
+                    0.,
+                    30.,
+                    0.82,
+                    (d.time - d.tools.approval.since).max(0.),
+                )
+                .0;
+                self.pill(22., 65. + y, 256., 75., 12., 0x19191d);
+                self.tool_text(&p.tool, 33., 81. + y, 160., (13, true), 0xffb78b)?;
+                self.label(
+                    &format!("{}:{:02}", p.seconds() / 60, p.seconds() % 60),
+                    266.,
+                    LabelY::MidRight(81. + y),
+                    54.,
+                    small,
+                    dim,
+                )?;
+                self.tool_text(&p.cwd, 33., 101. + y, 231., (10, false), dim)?;
+                self.tool_text(&p.preview, 33., 122. + y, 231., small, fg)?;
+                for (x, w, title, c) in [
+                    (22., 80., "拒绝", 0xff7976),
+                    (108., 84., "允许一次", 0x78e8ae),
+                    (198., 80., "保存规则", 0xffc18f),
+                ] {
+                    let disabled = d.tools.approval.confirming || x > 195. && !p.always;
+                    let hover = if disabled {
+                        0.
+                    } else {
+                        d.tools.glow[if x < 100. {
+                            1
+                        } else if x < 195. {
+                            2
+                        } else {
+                            3
+                        }]
+                        .0
+                        .clamp(0., 1.)
+                    };
+                    self.pill(
+                        x,
+                        148. + y - hover,
+                        w,
+                        26.,
+                        13.,
+                        if disabled {
+                            0x131316
+                        } else {
+                            tone(0x161619, c, 0.12 + 0.17 * hover)
+                        },
+                    );
+                    self.tool_text(
+                        title,
+                        x + if x < 100. { 29. } else { 19. },
+                        161. + y - hover,
+                        54.,
+                        bold,
+                        if disabled { 0x696970 } else { c },
+                    )?;
+                }
+                self.tool_text(
+                    if d.tools.approval.confirming {
+                        "等待核对完整请求"
+                    } else {
+                        "交回 Claude Code 处理"
+                    },
+                    95.,
+                    192. + y,
+                    137.,
+                    small,
+                    dim,
+                )?;
+                return Ok(());
+            }
+        }
         let lift = if a.change > 0. {
             spring(6., 0., 0., 30., 0.8, (1. - a.change) / 4.6).0
         } else {

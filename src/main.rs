@@ -1,6 +1,8 @@
 #![windows_subsystem = "windows"]
 mod agents;
 mod app;
+mod approval;
+mod buds;
 mod clips;
 mod daily;
 mod desktop;
@@ -9,6 +11,7 @@ mod editor;
 mod events;
 mod find;
 mod identity;
+mod inline;
 mod levels;
 mod library;
 mod liquid;
@@ -546,6 +549,7 @@ fn run() -> Result<()> {
         let spectrum = spectrum::Spectrum::start();
         let (readings, monitor) = tabs::monitor();
         let events = events::start();
+        let permissions = approval::start();
         if !trace {
             a.data.tools.installed = std::array::from_fn(distribution::installed);
         }
@@ -898,7 +902,19 @@ fn run() -> Result<()> {
                                     );
                                 } else {
                                     let adjusted = py - a.data.toolbar.clamp(0., 1.) * 20.;
-                                    if tools::Tools::click(
+                                    if a.motion.target == Mode::Memo
+                                        && let Some(url) =
+                                            gfx.memo_link(&a.data, px, adjusted - TOP)
+                                    {
+                                        let _ = windows::Win32::UI::Shell::ShellExecuteW(
+                                            Some(hwnd),
+                                            w!("open"),
+                                            &HSTRING::from(url),
+                                            None,
+                                            None,
+                                            SW_SHOWNORMAL,
+                                        );
+                                    } else if tools::Tools::click(
                                         &mut a,
                                         hwnd,
                                         &mut pos,
@@ -1275,6 +1291,9 @@ fn run() -> Result<()> {
                 std::sync::atomic::Ordering::Relaxed,
             );
             events.poll(&mut a, !trace && services.enabled);
+            if !trace {
+                approval::poll(&permissions, &mut a);
+            }
             while let Ok((reading, privacy)) = readings.try_recv() {
                 if a.data.privacy != privacy {
                     a.data.privacy = privacy;
@@ -2013,6 +2032,10 @@ fn capture(gfx: &mut Renderer, a: &mut App) -> Result<()> {
 }
 fn main() {
     match std::env::args().nth(1).as_deref() {
+        Some("--claude-permission") => {
+            approval::hook();
+            return;
+        }
         Some("--settings-capture") => {
             settings::capture().unwrap();
             return;

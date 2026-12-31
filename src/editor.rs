@@ -23,6 +23,15 @@ unsafe extern "system" fn editor_proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -
         }
     }
 }
+pub fn review(text: String, always: bool) -> Receiver<Option<String>> {
+    let (tx, rx) = channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(
+            unsafe { dialog(Mode::Agents, &text, Some(always as usize)) }.unwrap_or_default(),
+        );
+    });
+    rx
+}
 pub fn field(id: usize, text: String) -> Receiver<Option<String>> {
     let (tx, rx) = channel();
     std::thread::spawn(move || {
@@ -43,8 +52,17 @@ unsafe fn dialog(mode: Mode, initial: &str, field: Option<usize>) -> Result<Opti
             ..Default::default()
         };
         RegisterClassW(&class);
-        let timer = mode == Mode::Timer || field.is_some();
+        let review = mode == Mode::Agents;
+        let timer = mode == Mode::Timer || field.is_some() && !review;
         let (title, hint) = match mode {
+            Mode::Agents if field == Some(1) => (
+                "Claude Code · 确认规则",
+                "确认后将允许本次操作，并把下方 updatedPermissions 中的规则交给 Claude Code 保存。",
+            ),
+            Mode::Agents => (
+                "Claude Code · 核对请求",
+                "请核对工作目录、工具和完整参数。确认仅允许这一次操作。",
+            ),
             Mode::Everything if field.is_some() => {
                 let id = field.unwrap_or_default();
                 (
@@ -165,6 +183,9 @@ unsafe fn dialog(mode: Mode, initial: &str, field: Option<usize>) -> Result<Opti
             516,
             if timer { 32 } else { 244 },
         )?;
+        if review {
+            SendMessageW(edit, 0x00CF, Some(WPARAM(1)), None);
+        }
         SendMessageW(edit, 0x00c5, Some(WPARAM(500000)), None);
         add(
             w!("BUTTON"),
@@ -178,7 +199,13 @@ unsafe fn dialog(mode: Mode, initial: &str, field: Option<usize>) -> Result<Opti
         )?;
         add(
             w!("BUTTON"),
-            if mode == Mode::Timer {
+            if review {
+                if field == Some(1) {
+                    "允许并保存"
+                } else {
+                    "允许一次"
+                }
+            } else if mode == Mode::Timer {
                 "开始"
             } else {
                 "保存"
@@ -191,7 +218,12 @@ unsafe fn dialog(mode: Mode, initial: &str, field: Option<usize>) -> Result<Opti
             32,
         )?;
         if cfg!(test) {
-            PostMessageW(Some(h), WM_COMMAND, WPARAM(1), LPARAM(0))?;
+            PostMessageW(
+                Some(h),
+                WM_COMMAND,
+                WPARAM(if review { 2 } else { 1 }),
+                LPARAM(0),
+            )?;
         } else {
             let _ = ShowWindow(h, SW_SHOW);
             let _ = SetForegroundWindow(h);
@@ -208,6 +240,11 @@ unsafe fn dialog(mode: Mode, initial: &str, field: Option<usize>) -> Result<Opti
                     let mut buffer = vec![0u16; GetWindowTextLengthW(edit) as usize + 1];
                     let n = GetWindowTextW(edit, &mut buffer) as usize;
                     let value = String::from_utf16_lossy(&buffer[..n]).replace("\r\n", "\n");
+                    if review {
+                        answer = Some(String::new());
+                        let _ = DestroyWindow(h);
+                        continue;
+                    }
                     if let Some(id) = field {
                         if !crate::options::valid_field(id, &value) {
                             let _ =
