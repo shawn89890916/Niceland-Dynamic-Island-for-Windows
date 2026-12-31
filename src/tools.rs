@@ -59,8 +59,9 @@ pub struct Tools {
     pub toggles: [bool; 3],
     pub knobs: [(f32, f32); 6],
     pub screen: String,
+    pub hint: Option<&'static str>,
     pub flash: &'static str,
-    until: f64,
+    pub until: f64,
     last: Option<(usize, f64)>,
     seq: u32,
     pending: Option<Receiver<Option<clips::Clip>>>,
@@ -282,6 +283,13 @@ impl Tools {
                     Ok(value) => {
                         self.pending = None;
                         if let Some(item) = value {
+                            self.hint = if !item.thumb.is_empty() {
+                                self.prefs.image_hint.then_some("图片已复制")
+                            } else if !item.files.is_empty() {
+                                self.prefs.clip_hint.then_some("文件已复制")
+                            } else {
+                                self.prefs.clip_hint.then_some("文字已复制")
+                            };
                             self.remember(item);
                             self.enter = now as f32;
                             dirty = true;
@@ -346,7 +354,7 @@ impl Tools {
     }
     pub fn animate(&mut self, m: Mode, x: f32, y: f32, dt: f32, snap: bool) -> bool {
         self.hover = Self::hit(m, x, y);
-        let mut active = false;
+        let mut active = matches!(m, Everything | Obsidian) && self.library.animate(dt, snap);
         let mut tick = |state: &mut (f32, f32), goal: bool| {
             let target = u8::from(goal) as f32;
             if snap || ((state.0 - target).abs() < 0.003 && state.1.abs() < 0.05) {

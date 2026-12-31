@@ -131,11 +131,19 @@ impl Renderer {
                         self.tool_text("‹  全部组件", 248., 130., 113., bold, 0x69b0ff)?;
                         self.mono_mark(crate::options::name(id).1, 800., 86., fg);
                         let rows = crate::options::rows(id, &v.snap);
-                        let height = 62. * rows.len() as f32;
+                        let step = if id == 2 { 40. } else { 54. };
+                        let height = step * rows.len() as f32;
                         self.pref_card(248., 170., 576., height, panel);
                         for (j, (title, _, flag, value)) in rows.iter().enumerate() {
-                            let y = 201. + 62. * j as f32;
-                            self.pill(252., y - 27., 568., 54., 9., shade(116 + j));
+                            let y = 170. + step * (j as f32 + 0.5);
+                            self.pill(
+                                252.,
+                                y - step * 0.5 + 3.,
+                                568.,
+                                step - 6.,
+                                9.,
+                                shade(116 + j),
+                            );
                             self.tool_text(title, 269., y, 397., (14, true), fg)?;
                             if flag.is_some() {
                                 self.pref_toggle(
@@ -155,7 +163,12 @@ impl Renderer {
                                 )?;
                             }
                             if j + 1 < rows.len() {
-                                self.line((270., y + 31.), (802., y + 31.), 1., 0x2c2c32);
+                                self.line(
+                                    (270., y + step * 0.5),
+                                    (802., y + step * 0.5),
+                                    1.,
+                                    0x2c2c32,
+                                );
                             }
                         }
                         let hint = match id {

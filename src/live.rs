@@ -237,6 +237,9 @@ impl Live {
             }
             let changed_task = state.active != self.watch.active || state.total != self.watch.total;
             self.alert.update(self.watch, state);
+            if !a.data.tools.prefs.timer_hint {
+                self.alert.pending = false;
+            }
             self.watch = state;
             if self.enabled {
                 if a.data.running != state.running
@@ -344,6 +347,22 @@ impl Live {
             self.alert.until = None;
             let m = a.motion.target;
             if m == Notice {
+                if let Some(i) = a
+                    .data
+                    .card
+                    .app_id
+                    .strip_prefix("local.agent.")
+                    .and_then(|s| s.parse::<usize>().ok())
+                    .filter(|i| *i < crate::agents::NAMES.len())
+                {
+                    a.data.tools.agent.select(i);
+                    a.set(Agents);
+                    return;
+                }
+                if a.data.card.app_id == "local.clip" && a.data.tools.enabled {
+                    a.set(Clipboard);
+                    return;
+                }
                 a.dismiss_notice();
                 return;
             }

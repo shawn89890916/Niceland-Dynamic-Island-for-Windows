@@ -419,6 +419,42 @@ impl Panel {
         }
     }
 }
+fn quota(
+    before: &Info,
+    after: &Info,
+    start: i64,
+    now: i64,
+    prefs: &Options,
+) -> Option<(String, String)> {
+    if start <= 0 || start >= now {
+        return None;
+    }
+    let mut alerts = Vec::new();
+    for j in 0..2 {
+        let limit = prefs.thresholds[j];
+        if prefs.agent_reset
+            && before.reset[j].is_some_and(|t| start < t && t <= now && now - t < 90)
+        {
+            alerts.push(format!("{}额度已到重置时间", before.window(j)));
+        } else if limit != 0
+            && let (Some(old), Some(new)) = (before.limits[j], after.limits[j])
+            && old < limit
+            && new >= limit
+            && after.reset[j].is_none_or(|t| t > now)
+        {
+            alerts.push(format!("{}额度已用 {new}%", after.window(j)));
+        }
+    }
+    if alerts.is_empty() {
+        return None;
+    }
+    Some((
+        alerts.remove(0),
+        alerts
+            .pop()
+            .unwrap_or_else(|| "点击查看用量与重置时间".into()),
+    ))
+}
 pub struct Feed {
     rx: Receiver<[Info; 3]>,
 }
@@ -449,6 +485,7 @@ impl Feed {
         Self { rx }
     }
     pub fn poll(&mut self, a: &mut App, live: bool) {
+        let wall = a.wall();
         let panel = &mut a.data.tools.agent;
         panel.change = if a.reduced {
             0.
@@ -458,8 +495,31 @@ impl Feed {
         if let Ok(data) = self.rx.try_recv() {
             let old = panel.hot();
             let finished = old.is_some_and(|i| data[i].busy == 0 && data[i].last == "已完成");
+            let now = Local::now().timestamp();
+            if live && a.motion.target != Agents {
+                for (i, info) in data.iter().enumerate() {
+                    if let Some((title, body)) =
+                        quota(&panel.data[i], info, panel.now, now, &a.data.tools.prefs)
+                    {
+                        a.notices.push(
+                            wall,
+                            crate::notices::Card {
+                                source: NAMES[i].into(),
+                                app_id: format!("local.agent.{i}"),
+                                title,
+                                body,
+                                count: 1,
+                                ..Default::default()
+                            },
+                        );
+                    }
+                }
+            }
+            if live && finished && a.data.tools.prefs.agent_sound {
+                crate::plugins::chime(&a.data.tools.prefs, 1);
+            }
             panel.data = data;
-            panel.now = Local::now().timestamp();
+            panel.now = now;
             if let Some(id) = panel.selected.or_else(|| panel.hot())
                 && panel.shown != id
             {
@@ -475,7 +535,7 @@ impl Feed {
                         source: NAMES[i].into(),
                         title: "任务已完成".into(),
                         body: "打开 AI 助手查看用量与状态".into(),
-                        app_id: String::new(),
+                        app_id: format!("local.agent.{i}"),
                         logo: None,
                         count: 1,
                     },
@@ -579,4 +639,19 @@ mod tests {
         assert_eq!(s.data.total, 73);
         let _ = fs::remove_file(path);
     }
+}
+
+#[test]
+fn quota_crosses_once() {
+    let p = Options::default();
+    let info = |n| Info {
+        limits: [Some(n), None],
+        reset: [Some(100), None],
+        ..Default::default()
+    };
+    assert!(quota(&info(76), &info(81), 0, 12, &p).is_none());
+    assert!(quota(&info(79), &info(80), 66, 68, &p).is_some());
+    assert!(quota(&info(80), &info(81), 68, 69, &p).is_none());
+    assert!(quota(&info(89), &info(89), 99, 100, &p).is_some());
+    assert!(quota(&info(89), &info(89), 100, 102, &p).is_none());
 }

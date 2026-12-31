@@ -6,6 +6,7 @@ mod daily;
 mod desktop;
 mod distribution;
 mod editor;
+mod events;
 mod find;
 mod identity;
 mod levels;
@@ -544,6 +545,7 @@ fn run() -> Result<()> {
         let mut feed = notices::Feed::start(trace);
         let spectrum = spectrum::Spectrum::start();
         let (readings, monitor) = tabs::monitor();
+        let events = events::start();
         if !trace {
             a.data.tools.installed = std::array::from_fn(distribution::installed);
         }
@@ -618,6 +620,10 @@ fn run() -> Result<()> {
             }
             services.poll(&mut a, &mut gfx);
             let target = a.motion.target;
+            a.data.tools.library.open_after = a.data.tools.prefs.open_note;
+            let port = a.data.tools.prefs.fields[0].parse().unwrap_or(8080);
+            a.data.tools.library.set_port(port);
+            a.data.daily.clear_done = a.data.tools.prefs.clear_done;
             a.dirty |= a.data.tools.library.poll(target);
             if let Some(feed) = &mut agent_feed {
                 feed.poll(&mut a, services.enabled);
@@ -657,6 +663,26 @@ fn run() -> Result<()> {
                     .data
                     .tools
                     .poll(now, &pos, [a.collapse_on_leave, a.reduced]);
+                if let Some(title) = a.data.tools.hint.take()
+                    && matches!(
+                        a.motion.target,
+                        Mode::Idle | Mode::Clock | Mode::Music | Mode::Dual
+                    )
+                    && a.notices.items.is_empty()
+                    && a.drag.is_none()
+                {
+                    a.notices.push(
+                        now,
+                        notices::Card {
+                            app_id: "local.clip".into(),
+                            source: "剪贴板".into(),
+                            title: title.into(),
+                            body: "点击查看剪贴板".into(),
+                            count: 1,
+                            ..Default::default()
+                        },
+                    );
+                }
             }
             let dpi = GetDpiForWindow(hwnd) as f32 / 96.;
             if dpi > 0. && scale != dpi {
@@ -939,6 +965,83 @@ fn run() -> Result<()> {
                     }
                     WM_RBUTTONUP => {
                         let _ = SetCursor(LoadCursorW(None, IDC_ARROW).ok());
+                        if matches!(
+                            a.motion.target,
+                            Mode::Everything | Mode::Obsidian | Mode::Shelf
+                        ) && msg.lParam.0 as u32 != WM_RBUTTONUP
+                            && let Some(i) = tools::Tools::hit(
+                                a.motion.target,
+                                x,
+                                y - TOP - a.data.toolbar * 20.,
+                            )
+                        {
+                            let now = a.wall();
+                            let t = &mut a.data.tools;
+                            let path = if a.motion.target == Mode::Shelf {
+                                t.files
+                                    .get(i + t.scroll[1])
+                                    .map(|f| f.path.to_string_lossy().into_owned())
+                            } else {
+                                t.library
+                                    .rows()
+                                    .get(t.library.first + i)
+                                    .map(|r| r.path.clone())
+                            };
+                            if let Some(path) = path {
+                                let actions = CreatePopupMenu()?;
+                                AppendMenuW(
+                                    actions,
+                                    MF_STRING,
+                                    1,
+                                    if a.motion.target == Mode::Obsidian {
+                                        w!("复制库内路径")
+                                    } else {
+                                        w!("复制完整路径")
+                                    },
+                                )?;
+                                if a.motion.target == Mode::Shelf {
+                                    AppendMenuW(actions, MF_STRING, 2, w!("在资源管理器中显示"))?;
+                                }
+                                let _ = SetForegroundWindow(hwnd);
+                                let choice = TrackPopupMenu(
+                                    actions,
+                                    TPM_RETURNCMD | TPM_RIGHTBUTTON,
+                                    pointer.x,
+                                    pointer.y,
+                                    None,
+                                    hwnd,
+                                    None,
+                                )
+                                .0;
+                                DestroyMenu(actions)?;
+                                if choice == 1 {
+                                    let bytes = path
+                                        .encode_utf16()
+                                        .chain([0])
+                                        .flat_map(u16::to_le_bytes)
+                                        .collect();
+                                    let ok = clips::Clip::parse(clips::TEXT, bytes, vec![])
+                                        .is_some_and(|c| c.copy(hwnd).is_ok());
+                                    let msg = if ok {
+                                        "已复制路径"
+                                    } else {
+                                        "复制失败"
+                                    };
+                                    if a.motion.target == Mode::Obsidian {
+                                        t.library.obs.status = msg.into();
+                                    } else if a.motion.target == Mode::Everything {
+                                        t.library.status = msg.into();
+                                    } else {
+                                        t.flash = msg;
+                                        t.until = now + 1.3;
+                                    }
+                                } else if choice == 2 {
+                                    let _ = library::reveal(std::path::Path::new(&path));
+                                }
+                                a.dirty = true;
+                                continue;
+                            }
+                        }
                         if a.motion.target == Mode::Clipboard
                             && msg.lParam.0 as u32 != WM_RBUTTONUP
                             && let Some(i) = tools::Tools::hit(
@@ -1046,7 +1149,10 @@ fn run() -> Result<()> {
                             }
                             136 => {
                                 if timer_input.is_none() {
-                                    timer_input = Some(editor::open(Mode::Timer, String::new()));
+                                    timer_input = Some(editor::open(
+                                        Mode::Timer,
+                                        a.data.tools.prefs.minutes.to_string(),
+                                    ));
                                 }
                             }
                             134 => {
@@ -1168,6 +1274,7 @@ fn run() -> Result<()> {
                 },
                 std::sync::atomic::Ordering::Relaxed,
             );
+            events.poll(&mut a, !trace && services.enabled);
             while let Ok((reading, privacy)) = readings.try_recv() {
                 if a.data.privacy != privacy {
                     a.data.privacy = privacy;

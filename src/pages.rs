@@ -61,8 +61,7 @@ impl Renderer {
                 return;
             };
             let fill = windows::core::HSTRING::from(format!("#{c:06x}"));
-            let _ =
-                root.SetAttributeValue3(w!("fill"), D2D1_SVG_ATTRIBUTE_STRING_TYPE_SVG, &fill);
+            let _ = root.SetAttributeValue3(w!("fill"), D2D1_SVG_ATTRIBUTE_STRING_TYPE_SVG, &fill);
             let size = if matches!(id, 7 | 8) { 14. } else { 17.5 };
             let mut old = Matrix3x2::default();
             dc.GetTransform(&mut old);
@@ -339,10 +338,12 @@ impl Renderer {
                         .filter(|(_, t)| !t.is_empty() && t.chars().count() < 7)
                         .map_or((text, None), |(b, t)| (b, Some(t)));
                     let tw = tag.map_or(0., |t| t.chars().count() as f32 * 10.5 + 19.);
+                    let size = if data.tools.prefs.large_notes { 14 } else { 11 };
                     let estimate = body
                         .chars()
                         .map(|c| if c.is_ascii() { 6. } else { 11.5 })
                         .sum::<f32>();
+                    let estimate = estimate * size as f32 / 11.;
                     let available = width - 76. - tw;
                     let tx = left + 25.;
                     self.text(
@@ -350,7 +351,7 @@ impl Renderer {
                         tx,
                         y,
                         available,
-                        (11, false),
+                        (size, false),
                         if done { 0x86868e } else { WHITE },
                     )?;
                     if done && data.tools.prefs.strike {

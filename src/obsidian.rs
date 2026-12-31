@@ -24,7 +24,7 @@ pub enum Action {
     Open(String),
     Vault,
     Daily,
-    Capture(String),
+    Capture(String, bool),
     Reveal(String),
     SearchApp(String),
 }
@@ -355,7 +355,14 @@ fn capture(path: &Path, text: &str, now: DateTime<Local>) -> Outcome<PathBuf> {
 fn execute(root: PathBuf, action: Action) -> Outcome<Reply> {
     use Action::*;
     let app = PathBuf::from(std::env::var_os("APPDATA").ok_or("无法定位配置")?);
-    let legacy = options(&app, "com.island.obsidian");
+    let mut legacy = options(&app, "com.island.obsidian");
+    if !legacy.is_object() {
+        legacy = serde_json::json!({});
+    }
+    let prefs = crate::options::Options::load();
+    for (i, key) in crate::options::OBS_KEYS.iter().enumerate() {
+        legacy[key] = Value::String(prefs.fields[i + 1].clone());
+    }
     let saved = app.join("IslandRust-obsidian-vault.txt");
     let mut root = if valid(&root) {
         root
@@ -409,10 +416,15 @@ fn execute(root: PathBuf, action: Action) -> Outcome<Reply> {
             open(&path)?;
             notes = Some(scan(&root, "")?);
         }
-        Capture(text) => {
+        Capture(text, after) => {
             let now = Local::now();
-            capture(&target(&root, &legacy, false, now)?, &text, now)?;
-            status = "速记已保存".into();
+            let saved = capture(&target(&root, &legacy, false, now)?, &text, now)?;
+            status = if after && open(&saved).is_err() {
+                "已保存，打开失败"
+            } else {
+                "速记已保存"
+            }
+            .into();
             notes = Some(scan(&root, "")?);
         }
     }

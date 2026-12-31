@@ -49,10 +49,11 @@ enum Cmd {
     Swap(usize, usize),
 }
 enum Event {
-    Sync(Snapshot),
+    Sync(Box<Snapshot>),
     Show(usize),
 }
 pub struct Hub {
+    field: Option<(usize, Receiver<Option<String>>)>,
     tx: Sender<Cmd>,
     rx: Receiver<Cmd>,
     ui: Option<Sender<Event>>,
@@ -69,6 +70,7 @@ impl Hub {
             tx,
             rx,
             ui: None,
+            field: None,
             last,
             next: Instant::now() + Duration::from_secs(4),
         }
@@ -96,6 +98,19 @@ impl Hub {
         feed: &mut notices::Feed,
     ) {
         let prev = self.last.clone();
+        if let Some((id, rx)) = &self.field
+            && let Ok(value) = rx.try_recv()
+        {
+            if let Some(value) = value {
+                let o = &mut a.data.tools.prefs;
+                if o.save_field(*id, value).is_err() {
+                    self.last.status = "保存失败，请检查设置目录".into();
+                } else {
+                    self.last.status.clear();
+                }
+            }
+            self.field = None;
+        }
         if let Some(i) = a.data.tools.launch.take() {
             self.launch(i);
         }
@@ -149,17 +164,25 @@ impl Hub {
                             }
                             self.last.status = "顶栏保存失败，请检查配置目录".into();
                             if let Some(tx) = &self.ui {
-                                let _ = tx.send(Event::Sync(self.last.clone()));
+                                let _ = tx.send(Event::Sync(Box::new(self.last.clone())));
                             }
                         }
                     }
                     a.dirty = true;
                 }
+                Cmd::Toggle(i @ 74..=78) => {
+                    if self.field.is_none() {
+                        self.field = Some((
+                            i,
+                            editor::field(i, a.data.tools.prefs.fields[i - 74].clone()),
+                        ));
+                    }
+                }
                 Cmd::Toggle(i) => {
                     let d = &mut p.desktop;
                     let ok = match i {
-                        20..=36 | 50..=59 => a.data.tools.prefs.change(i).is_ok(),
-                        40..=47 => a.data.daily.change_module(i).is_ok(),
+                        20..=36 | 50..=70 | 79..=86 => a.data.tools.prefs.change(i).is_ok(),
+                        40..=47 | 71..=73 => a.data.daily.change_module(i).is_ok(),
                         48 => {
                             feed.privacy();
                             a.clear_notices();
@@ -254,6 +277,7 @@ impl Hub {
         self.last.daily = options::DailyState {
             flags: [d.auto_rest, d.auto_work, d.sound, d.remind, d.course_on],
             length: d.lengths[0],
+            rests: [d.lengths[1], d.lengths[2], d.every],
             lead: d.lead,
             pace: d.pace,
         };
@@ -269,7 +293,7 @@ impl Hub {
         if prev != self.last
             && let Some(tx) = &self.ui
         {
-            let _ = tx.send(Event::Sync(self.last.clone()));
+            let _ = tx.send(Event::Sync(Box::new(self.last.clone())));
         }
         if let Some(page) = show {
             if self
@@ -295,7 +319,7 @@ pub struct View {
     pub snap: Snapshot,
     pub page: usize,
     pub detail: Option<usize>,
-    pub detail_switches: [(f32, f32); 5],
+    pub detail_switches: [(f32, f32); 10],
     pub selected: (f32, f32),
     pub segment: (f32, f32),
     pub rows: [(f32, f32); 19],
@@ -399,8 +423,9 @@ impl View {
                 if (110. ..151.).contains(&y) && x < 367. {
                     return 85;
                 }
-                if (170. ..480.).contains(&y) {
-                    let row = ((y - 170.) / 62.) as usize;
+                if (170. ..570.).contains(&y) {
+                    let row =
+                        ((y - 170.) / if self.detail == Some(2) { 40. } else { 54. }) as usize;
                     if row < options::rows(self.detail.unwrap_or_default(), &self.snap).len() {
                         return 116 + row;
                     }
@@ -517,7 +542,7 @@ impl View {
                 self.progress = 0.;
                 return;
             }
-            116..=120 => {
+            116..=125 => {
                 let Some(detail) = self.detail else { return };
                 let rows = options::rows(detail, &self.snap);
                 let Some(row) = rows.get(id - 116) else {
@@ -611,6 +636,12 @@ pub fn capture() -> Result<()> {
             screen: 1,
             count: 1,
             extra: [true, true, false],
+            daily: options::DailyState {
+                length: 25,
+                rests: [5, 15, 4],
+                flags: [true, false, true, true, true],
+                ..Default::default()
+            },
             ..Default::default()
         },
         cmd,
@@ -682,6 +713,17 @@ fn window(
             gfx.settings_page(&v)?;
             std::fs::write("target/modules.bgra", gfx.capture()?)?;
             {
+                for (page, name) in [
+                    (8, "focus49"),
+                    (11, "clipboard49"),
+                    (28, "obs49"),
+                    (22, "agent49"),
+                ] {
+                    v.show(page);
+                    v.step(1.);
+                    gfx.settings_page(&v)?;
+                    std::fs::write(format!("target/{name}.bgra"), gfx.capture()?)?;
+                }
                 let (page, name) = (24, "water");
                 v.show(page);
                 v.step(1.);
@@ -723,7 +765,7 @@ fn window(
         while IsWindow(Some(hwnd)).as_bool() {
             while let Ok(event) = rx.try_recv() {
                 match event {
-                    Event::Sync(s) => v.snap = s,
+                    Event::Sync(s) => v.snap = *s,
                     Event::Show(i) => {
                         v.show(i);
                         let _ = ShowWindow(hwnd, SW_RESTORE);
@@ -1001,7 +1043,14 @@ mod tests {
             v.click(hit, &tx, &done);
             assert_eq!(v.detail, Some(id));
             for (j, row) in options::rows(id, &v.snap).iter().enumerate() {
-                v.click(v.hit(770., 201. + 62. * j as f32), &tx, &done);
+                v.click(
+                    v.hit(
+                        770.,
+                        170. + (j as f32 + 0.5) * if id == 2 { 40. } else { 54. },
+                    ),
+                    &tx,
+                    &done,
+                );
                 assert!(matches!(rx.try_recv(),Ok(Cmd::Toggle(k)) if k==row.1));
             }
             v.click(v.hit(270., 130.), &tx, &done);

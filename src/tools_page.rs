@@ -137,7 +137,7 @@ impl Renderer {
                             43.,
                             44.,
                             font,
-                            if p.query.trim().is_empty() {
+                            if x < 200. && p.query.trim().is_empty() {
                                 dim
                             } else {
                                 accent
@@ -161,8 +161,32 @@ impl Renderer {
                         )?;
                     }
                 }
-                let start = p.index.saturating_sub(3);
-                let elapsed = p.changed.map_or(1., |t| t.elapsed().as_secs_f32());
+                let start = p.first;
+                if !p.rows().is_empty() {
+                    self.pill(
+                        22.,
+                        62. + 35. * p.marker.0.clamp(0., 3.) + lift,
+                        256.,
+                        34.,
+                        10.,
+                        if notes { 0x241e33 } else { 0x2d2217 },
+                    );
+                    if p.rows().len() > 4 {
+                        let h = (136. * 4. / p.rows().len() as f32).max(10.);
+                        self.pill(
+                            281.,
+                            63. + (136. - h) * start as f32 / (p.rows().len() - 4) as f32,
+                            2.,
+                            h,
+                            1.,
+                            0x515156,
+                        );
+                    }
+                }
+                let elapsed = p
+                    .changed
+                    .filter(|_| !p.reduced)
+                    .map_or(1., |t| t.elapsed().as_secs_f32());
                 for (j, row) in p.rows().iter().enumerate().skip(start).take(4) {
                     let n = (j - start) as f32;
                     let y = 62.
@@ -171,16 +195,6 @@ impl Renderer {
                         + spring(4., 0., 0., 31., 0.82, (elapsed - n * 0.014).max(0.)).0;
                     if j != p.index && glow(n as usize) > 0.01 {
                         self.pill(22., y, 256., 34., 10., shade(n as usize, 0));
-                    }
-                    if j == p.index {
-                        self.pill(
-                            22.,
-                            y,
-                            256.,
-                            34.,
-                            10.,
-                            if notes { 0x241e33 } else { 0x2d2217 },
-                        );
                     }
                     self.tool_text(
                         &row.title,
@@ -232,7 +246,24 @@ impl Renderer {
                 } else {
                     "最近修改"
                 };
-                self.tool_text(status, 33., 211., 230., (10, false), dim)?;
+                self.tool_text(
+                    status,
+                    33.,
+                    211.,
+                    if notes { 161. } else { 230. },
+                    (10, false),
+                    dim,
+                )?;
+                if notes {
+                    self.label(
+                        &format!("#{}  ›", crate::library::TAGS[p.tag]),
+                        264.,
+                        LabelY::MidRight(211.),
+                        65.,
+                        (10, true),
+                        accent,
+                    )?;
+                }
             }
             Mode::Find | Mode::Monitor => {
                 self.line((34., 12.), (29., 17.), 1.5, white);

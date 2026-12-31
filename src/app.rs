@@ -277,7 +277,12 @@ impl App {
             self.data.card = card;
             self.notices.replacing = visible;
             self.notices.changed = now;
-            self.notices.until = now + self.data.tools.prefs.timeout(&self.data.card.source);
+            self.notices.until = now
+                + if self.data.card.app_id == "local.clip" {
+                    1.45
+                } else {
+                    self.data.tools.prefs.timeout(&self.data.card.source)
+                };
             self.notices.leaving = None;
             self.set(Notice);
         }

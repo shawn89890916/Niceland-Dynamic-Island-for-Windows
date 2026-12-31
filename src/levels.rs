@@ -223,6 +223,7 @@ impl Levels {
                     && let Some(v) = level
                     && old.is_some()
                     && old != level
+                    && a.data.tools.prefs.activity[if m == Mode::Volume { 2 } else { 3 }]
                     && !(a.data.mix.open && m == Mode::Volume)
                     && a.drag.is_none()
                 {

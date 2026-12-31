@@ -9,7 +9,7 @@ use std::{
     sync::mpsc::{Receiver, channel},
     time::{Duration, Instant},
 };
-static PORT: std::sync::OnceLock<u16> = std::sync::OnceLock::new();
+pub const TAGS: [&str; 5] = ["无标签", "灵感", "待办", "日记", "项目"];
 pub const TYPES: [&str; 7] = ["全部", "文档", "图片", "影音", "压缩", "应用", "目录"];
 pub const SORT: [&str; 4] = ["时间", "名称", "路径", "大小"];
 type Response = Result<(Vec<Note>, usize), &'static str>;
@@ -77,6 +77,9 @@ pub struct Panel {
     pub files: Vec<Note>,
     pub query: String,
     pub index: usize,
+    pub first: usize,
+    pub marker: (f32, f32),
+    pub reduced: bool,
     pub filter: usize,
     pub sort: usize,
     pub asc: bool,
@@ -86,6 +89,10 @@ pub struct Panel {
     due: Option<Instant>,
     worker: Option<Receiver<Response>>,
     pub changed: Option<Instant>,
+    pub open_after: bool,
+    pub tag: usize,
+    draft: String,
+    writing: Option<Receiver<Option<String>>>,
     pub port: u16,
 }
 impl Panel {
@@ -113,7 +120,7 @@ impl Panel {
         }
     }
     pub fn active(&self) -> bool {
-        self.input.is_some()
+        self.input.is_some() || self.writing.is_some()
     }
     fn notes(&self) -> bool {
         self.mode == Some(Mode::Obsidian)
@@ -123,6 +130,31 @@ impl Panel {
             &self.obs.notes
         } else {
             &self.files
+        }
+    }
+    pub fn animate(&mut self, dt: f32, snap: bool) -> bool {
+        self.reduced = snap;
+        let n = self.rows().len();
+        self.first = self
+            .first
+            .min(n.saturating_sub(4))
+            .min(self.index)
+            .max(self.index.saturating_sub(3));
+        let goal = (self.index - self.first) as f32;
+        let (x, v) = self.marker;
+        if snap || ((goal - x).abs() < 0.002 && v.abs() < 0.04) {
+            self.marker = (goal, 0.);
+            return false;
+        }
+        self.marker = crate::motion::spring(x, v, goal, 37., 0.84, dt);
+        true
+    }
+    pub fn set_port(&mut self, port: u16) {
+        if self.port != port {
+            self.port = port;
+            if self.mode == Some(Mode::Everything) {
+                self.schedule();
+            }
         }
     }
     pub fn step(&mut self, down: bool) {
@@ -185,6 +217,13 @@ impl Panel {
         }
     }
     pub fn click(&mut self, x: f32, y: f32) {
+        if self.writing.is_some() {
+            return;
+        }
+        if self.notes() && y >= 202. && x > 202. {
+            self.tag = (self.tag + 1) % TAGS.len();
+            return;
+        }
         if y < 27. {
             if self.notes() {
                 let a = if x < 115. {
@@ -214,16 +253,25 @@ impl Panel {
                     self.input = Some(editor::input(true));
                 }
             } else if self.notes() {
-                if !self.query.trim().is_empty() {
-                    self.close();
-                    self.due = None;
-                    if x < 221. {
+                if self.obs.busy {
+                    return;
+                }
+                self.close();
+                self.due = None;
+                if x < 221. {
+                    if !self.query.trim().is_empty() {
                         self.obs.send(Action::SearchApp(self.query.clone()));
-                    } else if !self.obs.busy {
-                        self.index = 0;
-                        self.obs
-                            .send(Action::Capture(std::mem::take(&mut self.query)));
                     }
+                } else {
+                    let mut body = if self.draft.is_empty() {
+                        self.query.clone()
+                    } else {
+                        self.draft.clone()
+                    };
+                    if self.tag != 0 && self.draft.is_empty() {
+                        body.push_str(&format!("\n\n#{}", TAGS[self.tag]));
+                    }
+                    self.writing = Some(editor::open(Mode::Obsidian, body));
                 }
             } else {
                 if x < 198. {
@@ -236,13 +284,37 @@ impl Panel {
                 self.schedule();
             }
         } else if (62. ..202.).contains(&y) {
-            let i = self.index.saturating_sub(3) + ((y - 62.) / 35.) as usize;
+            let i = self.first + ((y - 62.) / 35.) as usize;
             self.open(i, x >= 244.);
         }
     }
     pub fn poll(&mut self, target: Mode) -> bool {
         let mode = matches!(target, Mode::Everything | Mode::Obsidian).then_some(target);
         let mut dirty = self.obs.poll();
+        if let Some(rx) = &self.writing
+            && let Ok(value) = rx.try_recv()
+        {
+            self.writing = None;
+            dirty = true;
+            if let Some(body) = value
+                && !body.trim().is_empty()
+            {
+                self.draft = body;
+                self.index = 0;
+                self.obs
+                    .send(Action::Capture(self.draft.clone(), self.open_after));
+            }
+        }
+        if dirty && matches!(self.obs.status.as_str(), "速记已保存" | "已保存，打开失败")
+        {
+            self.draft.clear();
+        }
+        if dirty
+            && self.notes()
+            && matches!(self.obs.status.as_str(), "速记已保存" | "已保存，打开失败")
+        {
+            self.query.clear();
+        }
         if dirty {
             self.index = self.index.min(self.rows().len().saturating_sub(1));
             self.changed = Some(Instant::now());
@@ -256,7 +328,9 @@ impl Panel {
             self.index = 0;
             dirty = true;
             if self.notes() {
-                self.obs.send(Action::Refresh);
+                if self.writing.is_none() {
+                    self.obs.send(Action::Refresh);
+                }
             } else if mode.is_some() {
                 self.schedule();
             }
@@ -301,28 +375,7 @@ impl Panel {
                     self.port,
                 );
                 std::thread::spawn(move || {
-                    let _ = tx.send(everything(
-                        &q,
-                        f,
-                        s,
-                        a,
-                        if p == 0 {
-                            *PORT.get_or_init(|| {
-                                let app = std::path::PathBuf::from(
-                                    std::env::var_os("APPDATA").unwrap_or_default(),
-                                );
-                                let settings = obsidian::options(&app, "com.island.everything");
-                                let port = &settings["httpPort"];
-                                port.as_u64()
-                                    .and_then(|n| u16::try_from(n).ok())
-                                    .or_else(|| port.as_str()?.parse().ok())
-                                    .filter(|n| *n > 0)
-                                    .unwrap_or(8080)
-                            })
-                        } else {
-                            p
-                        },
-                    ));
+                    let _ = tx.send(everything(&q, f, s, a, if p == 0 { 8080 } else { p }));
                 });
             }
         }
@@ -358,4 +411,29 @@ fn local_index() {
         rows.iter()
             .any(|r| r.title == "IslandMotion.exe" && Path::new(&r.path).is_file())
     );
+}
+
+#[test]
+fn scroll_reverses_without_jumping() {
+    let mut p = Panel::default();
+    p.poll_fixture(Mode::Everything);
+    for i in 0..7 {
+        p.files.push(Note {
+            title: i.to_string(),
+            path: String::new(),
+            time: String::new(),
+        });
+    }
+    for _ in 0..7 {
+        p.step(true);
+        p.animate(0.016, false);
+    }
+    assert_eq!(p.first, 4);
+    let x = p.marker.0;
+    p.step(false);
+    p.animate(0.001, false);
+    assert!((x - p.marker.0).abs() < 0.1);
+    assert_eq!(p.first, 4);
+    p.animate(0., true);
+    assert_eq!(p.marker, (2., 0.));
 }

@@ -154,6 +154,7 @@ impl Schedule {
 }
 #[derive(Default)]
 pub struct Daily {
+    pub clear_done: bool,
     pub inline: bool,
     pub popup: u8,
     memo_target: Option<usize>,
@@ -303,13 +304,21 @@ impl Daily {
                     _ => 25,
                 }
             }
+            71 | 72 => {
+                let v = &mut p.lengths[k - 70];
+                *v = [1, 3, 5, 10, 15, 20, 25, 30, 45, 60]
+                    .into_iter()
+                    .find(|n| *n > *v)
+                    .unwrap_or(1);
+            }
+            73 => p.every = p.every % 20 + 1,
             46 => p.pace = p.pace % 8 + 1,
             47 => p.lead = (p.lead + 1) % 11,
             _ => return Ok(()),
         }
         save("prefs.json", &serde_json::to_string_pretty(&p)?)?;
         self.prefs = p;
-        if k == 45 && self.phase == 0 && !self.running {
+        if matches!((k, self.phase), (45, 0) | (71, 1) | (72, 2)) && !self.running {
             self.reset();
         }
         Ok(())
@@ -688,7 +697,7 @@ impl Daily {
                     }
                     return true;
                 } else if (35. ..=62.).contains(&y) && x.abs() <= 125. {
-                    if self.flash == "点击撤销删除"
+                    if matches!(self.flash.as_str(), "点击撤销删除" | "点击撤销完成")
                         && x < 90.
                         && let Some((i, v)) = self.undo.take()
                     {
@@ -704,7 +713,11 @@ impl Daily {
                     let Some(v) = self.notes.get_mut(n) else {
                         return false;
                     };
-                    if x < -101. {
+                    if x < -101. && self.clear_done && v.starts_with("- [ ] ") {
+                        self.undo = Some((n, self.notes.remove(n)));
+                        self.offset = self.offset.min(self.notes.len().saturating_sub(3));
+                        self.message("点击撤销完成");
+                    } else if x < -101. {
                         *v = if let Some(s) = v.strip_prefix("- [ ] ") {
                             format!("- [x] {s}")
                         } else if let Some(s) = v.strip_prefix("- [x] ") {
@@ -841,7 +854,7 @@ impl Daily {
                 d.persist();
                 a.dirty = true;
                 if d.prefs.sound {
-                    crate::plugins::chime();
+                    crate::plugins::chime(&a.data.tools.prefs, 1);
                 }
                 if d.prefs.remind {
                     a.notices.push(
@@ -1061,6 +1074,11 @@ mod tests {
         assert_eq!(d.phase, 1);
         assert!(d.apply(Memo, "- [ ] 示例 #标签".into()));
         d.click(Memo, CX + 113., TOP + 79.);
+        assert!(d.notes.is_empty());
+        d.click(Memo, CX - 27., TOP + 49.);
+        assert_eq!(d.notes[0], "- [ ] 示例 #标签");
+        d.clear_done = true;
+        d.click(Memo, CX - 112., TOP + 79.);
         assert!(d.notes.is_empty());
         d.click(Memo, CX - 27., TOP + 49.);
         assert_eq!(d.notes[0], "- [ ] 示例 #标签");

@@ -3,7 +3,7 @@ use std::sync::mpsc::{Receiver, channel};
 pub fn open(mode: Mode, initial: String) -> Receiver<Option<String>> {
     let (tx, rx) = channel();
     std::thread::spawn(move || {
-        let result = unsafe { dialog(mode, &initial) };
+        let result = unsafe { dialog(mode, &initial, None) };
         let _ = tx.send(result.unwrap_or_default());
     });
     rx
@@ -23,7 +23,14 @@ unsafe extern "system" fn editor_proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -
         }
     }
 }
-unsafe fn dialog(mode: Mode, initial: &str) -> Result<Option<String>> {
+pub fn field(id: usize, text: String) -> Receiver<Option<String>> {
+    let (tx, rx) = channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(unsafe { dialog(Mode::Everything, &text, Some(id)) }.unwrap_or_default());
+    });
+    rx
+}
+unsafe fn dialog(mode: Mode, initial: &str, field: Option<usize>) -> Result<Option<String>> {
     unsafe {
         let instance = HINSTANCE(GetModuleHandleW(None)?.0);
         let name = w!("IslandRust.NativeDocument");
@@ -36,11 +43,26 @@ unsafe fn dialog(mode: Mode, initial: &str) -> Result<Option<String>> {
             ..Default::default()
         };
         RegisterClassW(&class);
-        let timer = mode == Mode::Timer;
+        let timer = mode == Mode::Timer || field.is_some();
         let (title, hint) = match mode {
+            Mode::Everything if field.is_some() => {
+                let id = field.unwrap_or_default();
+                (
+                    crate::options::FIELD_NAMES[id - 74],
+                    match id {
+                        74 => "本机 HTTP 服务端口，范围 1–65535。请与 Everything 的设置保持一致。",
+                        75 | 77 => "填写知识库内的相对目录，例如 工作/日记。留空使用默认目录。",
+                        _ => "使用 YYYY、MM、DD、HH、mm、ss，不含 .md 后缀。留空使用默认格式。",
+                    },
+                )
+            }
             Mode::Timer => (
                 "自定义倒计时",
                 "输入分钟数（1–1440）或结束时刻（如 18:30）。已过的时刻按次日计算。",
+            ),
+            Mode::Obsidian => (
+                "Obsidian · 闪念速记",
+                "保存到当前知识库，可输入多行 Markdown 和 #标签。",
             ),
             Mode::Memo => (
                 "灵动速记",
@@ -156,7 +178,11 @@ unsafe fn dialog(mode: Mode, initial: &str) -> Result<Option<String>> {
         )?;
         add(
             w!("BUTTON"),
-            if timer { "开始" } else { "保存" },
+            if mode == Mode::Timer {
+                "开始"
+            } else {
+                "保存"
+            },
             WS_TABSTOP | WINDOW_STYLE(BS_DEFPUSHBUTTON as u32),
             1,
             450,
@@ -170,6 +196,9 @@ unsafe fn dialog(mode: Mode, initial: &str) -> Result<Option<String>> {
             let _ = ShowWindow(h, SW_SHOW);
             let _ = SetForegroundWindow(h);
             let _ = windows::Win32::UI::Input::KeyboardAndMouse::SetFocus(Some(edit));
+            if timer {
+                SendMessageW(edit, 0x00B1, Some(WPARAM(0)), Some(LPARAM(-1)));
+            }
         }
         let mut msg = MSG::default();
         let mut answer = None;
@@ -179,7 +208,13 @@ unsafe fn dialog(mode: Mode, initial: &str) -> Result<Option<String>> {
                     let mut buffer = vec![0u16; GetWindowTextLengthW(edit) as usize + 1];
                     let n = GetWindowTextW(edit, &mut buffer) as usize;
                     let value = String::from_utf16_lossy(&buffer[..n]).replace("\r\n", "\n");
-                    if timer {
+                    if let Some(id) = field {
+                        if !crate::options::valid_field(id, &value) {
+                            let _ =
+                                MessageBoxW(Some(h), &HSTRING::from(hint), w!("请检查输入"), MB_OK);
+                            continue;
+                        }
+                    } else if timer {
                         if let Some(seconds) =
                             crate::timer::custom(&value, chrono::Local::now().time())
                         {

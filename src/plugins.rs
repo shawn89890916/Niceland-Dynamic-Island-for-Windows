@@ -4,14 +4,49 @@ use chrono::{Local, TimeZone};
 use std::fs;
 use windows::Win32::UI::Shell::*;
 
-#[link(name = "user32")]
+#[link(name = "winmm")]
 unsafe extern "system" {
-    fn MessageBeep(kind: u32) -> i32;
+    fn PlaySoundW(data: *const u8, module: usize, flags: u32) -> i32;
 }
-pub fn chime() {
-    std::thread::spawn(|| unsafe {
-        MessageBeep(MB_ICONINFORMATION.0);
-    });
+fn bell(tone: usize, gain: u8) -> Vec<u8> {
+    let mut wav = b"RIFF....WAVEfmt ".to_vec();
+    for n in [16u32, 65537, 24000, 48000, 1048578] {
+        wav.extend(n.to_le_bytes());
+    }
+    wav.extend(b"data");
+    wav.extend(24000u32.to_le_bytes());
+    wav[4..8].copy_from_slice(&24036u32.to_le_bytes());
+    let (freq, decay, edge) = match tone {
+        1 => (590., 8., 0.07),
+        2 => (1120., 13., 0.28),
+        _ => (820., 10., 0.17),
+    };
+    for i in 0..12000 {
+        let t = i as f32 / 24000.;
+        let phase = std::f32::consts::TAU * freq * t;
+        let wave = phase.sin() + edge * (2.02 * phase).sin();
+        let env = (t * 150.).min(1.) * (-t * decay).exp() * ((0.5 - t) * 40.).min(1.);
+        wav.extend(((wave * env * gain.min(100) as f32 * 210.) as i16).to_le_bytes());
+    }
+    wav
+}
+pub fn chime(o: &crate::options::Options, index: usize) {
+    let (tone, gain) = (o.tone[index], o.gain[index]);
+    if gain > 0 {
+        std::thread::spawn(move || {
+            let pcm = bell(tone, gain);
+            unsafe {
+                PlaySoundW(pcm.as_ptr(), 0, 6);
+            }
+        });
+    }
+}
+#[test]
+fn bell_levels() {
+    let soft = bell(1, 0);
+    assert_eq!(soft.len(), 24044);
+    assert!(soft[44..].iter().all(|s| *s == 0));
+    assert_ne!(bell(2, 65), bell(0, 65));
 }
 fn next_alarm(now: chrono::DateTime<Local>, hour: u32, minute: u32) -> Option<i64> {
     (0..3).find_map(|days| {
@@ -272,7 +307,7 @@ impl Plugins {
         a.data.plain = !self.compact;
         let expired = live.watch.expired();
         if expired && !self.expired && self.sound {
-            chime();
+            chime(&a.data.tools.prefs, 0);
         }
         self.expired = expired;
         if a.wall() < self.check {
@@ -290,7 +325,7 @@ impl Plugins {
             if now - t <= 1800 {
                 self.snooze_until = now + 300;
                 if self.sound {
-                    chime();
+                    chime(&a.data.tools.prefs, 0);
                 }
                 a.manual();
                 a.notices.items.push_front((

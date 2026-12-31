@@ -58,7 +58,7 @@ pub fn register() -> AnyResult<()> {
     if exe.file_name().and_then(|p| p.to_str()) != Some("IslandMotion.exe") {
         return Err("请保留程序原名 IslandMotion.exe".into());
     }
-    let root = crate::placement::settings().join("identity-048");
+    let root = crate::placement::settings().join("identity-049");
     fs::create_dir_all(&root)?;
     for (name, size) in [("Tile.png", 150), ("Icon.png", 44), ("Logo.png", 50)] {
         logo(&root, name, size)?;
