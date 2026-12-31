@@ -24,6 +24,8 @@ pub enum Mode {
     Preferences,
     Interaction,
     Find,
+    Everything,
+    Obsidian,
     Monitor,
 }
 pub const PANEL_SCALE: f32 = 1.20;
@@ -60,6 +62,7 @@ impl Mode {
             More => (284., 191., 26., 0.),
             Agents => (284., 215., 26., 0.),
             AgentLive => (180., 27., 13.5, 0.),
+            Everything | Obsidian => (284., 224., 26., 0.),
             Find => (284., 94., 26., 0.),
             Monitor => (284., 143., 26., 0.),
             Status => (266., 88., 26., 0.),
@@ -89,6 +92,8 @@ impl Mode {
                 | Interaction
                 | Monitor
                 | Find
+                | Everything
+                | Obsidian
         )
     }
     pub fn hud(self) -> bool {
@@ -773,6 +778,8 @@ mod tests {
             AgentLive,
             Monitor,
             Find,
+            Everything,
+            Obsidian,
             Interaction,
             Preferences,
             Memo,

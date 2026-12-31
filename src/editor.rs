@@ -227,7 +227,7 @@ const QUICK: PCWSTR = w!("IslandRust.MemoEntry");
 pub fn quick(text: String) -> Receiver<Option<String>> {
     let (tx, rx) = channel();
     std::thread::spawn(move || {
-        let _ = tx.send(unsafe { quick_dialog(&text, None) }.unwrap_or_default());
+        let _ = tx.send(unsafe { quick_dialog(&text, None, false) }.unwrap_or_default());
     });
     rx
 }
@@ -287,12 +287,16 @@ pub enum SearchEvent {
     Ready,
     Text(String),
     Step(bool),
+    Enter,
     Cancel,
 }
 pub fn search() -> Receiver<SearchEvent> {
+    input(false)
+}
+pub fn input(library: bool) -> Receiver<SearchEvent> {
     let (tx, rx) = channel();
     std::thread::spawn(move || {
-        let _ = unsafe { quick_dialog("", Some(&tx)) };
+        let _ = unsafe { quick_dialog("", Some(&tx), library) };
     });
     rx
 }
@@ -326,6 +330,7 @@ pub fn locate_search(bounds: RECT, scale: f32, lift: f32) {
 unsafe fn quick_dialog(
     text: &str,
     events: Option<&std::sync::mpsc::Sender<SearchEvent>>,
+    library: bool,
 ) -> Result<Option<String>> {
     unsafe {
         let inst = HINSTANCE(GetModuleHandleW(None)?.0);
@@ -443,6 +448,10 @@ unsafe fn quick_dialog(
                     let _ = DestroyWindow(h);
                     break;
                 }
+                if library && msg.wParam.0 == 13 {
+                    let _ = tx.send(SearchEvent::Enter);
+                    continue;
+                }
                 let shift = windows::Win32::UI::Input::KeyboardAndMouse::GetKeyState(16) < 0;
                 let _ = tx.send(SearchEvent::Step(
                     !(msg.wParam.0 == 38 || msg.wParam.0 == 13 && shift),
@@ -489,7 +498,7 @@ fn search_input_native() {
             SearchEvent::Text(s) => text = s,
             SearchEvent::Step(v) => steps.push(v),
             SearchEvent::Cancel => break,
-            SearchEvent::Ready => {}
+            SearchEvent::Ready | SearchEvent::Enter => {}
         }
     }
     assert_eq!(text, "查找");

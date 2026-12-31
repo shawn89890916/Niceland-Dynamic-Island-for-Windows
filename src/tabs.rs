@@ -84,7 +84,7 @@ pub fn monitor() -> Monitor {
     });
     (rx, mask)
 }
-pub const ITEMS: [(&str, usize, Option<Mode>); 17] = [
+pub const ITEMS: [(&str, usize, Option<Mode>); 19] = [
     ("音乐", 0, Some(Mode::Panel)),
     ("秒表", 1, Some(Mode::Timer)),
     ("专注", 2, Some(Mode::Focus)),
@@ -102,10 +102,12 @@ pub const ITEMS: [(&str, usize, Option<Mode>); 17] = [
     (crate::distribution::NAMES[2], 18, None),
     (crate::distribution::NAMES[3], 19, None),
     ("AI 助手", 20, Some(Mode::Agents)),
+    ("文件搜索", 14, Some(Mode::Everything)),
+    ("知识库", 3, Some(Mode::Obsidian)),
 ];
 pub const DEFAULT: [usize; 8] = [0, 1, 2, 3, 4, 5, 6, 7];
 pub fn available(id: usize, installed: [bool; 4]) -> bool {
-    id == 16 || id < 12 || (id < 16 && installed[id - 12])
+    (16..19).contains(&id) || id < 12 || (id < 16 && installed[id - 12])
 }
 pub fn normalize(mut order: [usize; 8], installed: [bool; 4]) -> [usize; 8] {
     order[7] = 7;
@@ -133,7 +135,7 @@ pub fn save(order: [usize; 8]) -> std::io::Result<()> {
     std::fs::rename(stage, path)
 }
 pub fn replace(order: &mut [usize; 8], slot: usize, id: usize) {
-    if slot >= 7 || id == 7 || id > 16 {
+    if slot >= 7 || id == 7 || id >= ITEMS.len() {
         return;
     }
     if let Some(other) = order.iter().position(|v| *v == id) {
@@ -275,8 +277,8 @@ mod tests {
             let t = &mut a.data.tools;
             t.installed = std::array::from_fn(|id| mask & (1 << id) != 0);
             let all: Vec<_> = t.more_items().collect();
-            assert_eq!(t.height(), if mask == 0 { 191. } else { 242. });
-            for id in 0..17 {
+            assert_eq!(t.height(), if all.len() <= 16 { 218. } else { 263. });
+            for id in 0..19 {
                 assert_eq!(
                     all.iter().filter(|&&n| n == id).count(),
                     usize::from(id != 7 && available(id, t.installed))

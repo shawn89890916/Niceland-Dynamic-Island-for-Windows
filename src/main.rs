@@ -9,12 +9,14 @@ mod editor;
 mod find;
 mod identity;
 mod levels;
+mod library;
 mod liquid;
 mod live;
 mod media;
 mod monitor;
 mod motion;
 mod notices;
+mod obsidian;
 mod options;
 mod placement;
 mod player;
@@ -101,6 +103,7 @@ fn menu(
     unsafe {
         let menu = CreatePopupMenu()?;
         let system = services.enabled;
+        services.music_menu(menu)?;
         let clock = CreatePopupMenu()?;
         let enabled = services.timer_enabled;
         let available = if enabled { MF_STRING } else { MF_GRAYED };
@@ -614,6 +617,8 @@ fn run() -> Result<()> {
                 }
             }
             services.poll(&mut a, &mut gfx);
+            let target = a.motion.target;
+            a.dirty |= a.data.tools.library.poll(target);
             if let Some(feed) = &mut agent_feed {
                 feed.poll(&mut a, services.enabled);
             }
@@ -752,6 +757,12 @@ fn run() -> Result<()> {
                         let (px, py) = client_point(msg.lParam, scale);
                         let side = arrow.grabs_drop(live, px, py, scale);
                         SetCapture(hwnd);
+                        if !pos.moving && services.mix_down(&mut a, px, py) {
+                            if a.data.mix.drag.is_none() {
+                                let _ = ReleaseCapture();
+                            }
+                            continue;
+                        }
                         tab_press = if !a.tabs_enabled
                             || pos.moving
                             || !matches!(
@@ -764,6 +775,8 @@ fn run() -> Result<()> {
                                     | Mode::Clipboard
                                     | Mode::Shelf
                                     | Mode::Find
+                                    | Mode::Everything
+                                    | Mode::Obsidian
                                     | Mode::Monitor
                                     | Mode::Interaction
                                     | Mode::Preferences
@@ -788,6 +801,14 @@ fn run() -> Result<()> {
                             a.grab(side, px, py);
                         }
                         drag = Some((px, py, false, side));
+                    }
+                    WM_MOUSEMOVE | WM_LBUTTONUP if a.data.mix.drag.is_some() => {
+                        let (x, _) = client_point(msg.lParam, scale);
+                        services.mix_move(&mut a, x);
+                        if msg.message == WM_LBUTTONUP {
+                            services.mix_up(&mut a);
+                            let _ = ReleaseCapture();
+                        }
                     }
                     WM_MOUSEMOVE | WM_LBUTTONUP if drag.is_some() => {
                         let (px, py) = client_point(msg.lParam, scale);
@@ -862,13 +883,16 @@ fn run() -> Result<()> {
                                     {
                                         a.dirty = true;
                                     } else {
-                                        services.click(&mut a, px, adjusted);
+                                        if !services.music_popup(hwnd, &mut a, px, adjusted) {
+                                            services.click(&mut a, px, adjusted);
+                                        }
                                     }
                                 }
                             }
                         }
                     }
                     WM_CAPTURECHANGED | WM_CANCELMODE => {
+                        a.data.mix.drag = None;
                         if drag.take().is_some() {
                             pos.finish();
                             if GetCapture() == hwnd {
@@ -1189,7 +1213,8 @@ fn run() -> Result<()> {
                     || a.drag.is_some()
                     || services.alerting()
                     || a.data.daily.inline
-                    || a.data.tools.search.active(),
+                    || a.data.tools.search.active()
+                    || a.data.tools.library.active(),
             );
             let audio_samples = spectrum.read(
                 !trace
@@ -1205,7 +1230,9 @@ fn run() -> Result<()> {
                 }
             }
             let frame = a.interactive(x, y, drag.is_some() || a.drag.is_some());
-            if a.data.tools.search.active() {
+            if a.data.tools.library.active() {
+                editor::locate_search(bounds, scale, a.data.toolbar * 20.);
+            } else if a.data.tools.search.active() {
                 if a.motion.target == Mode::Find {
                     editor::locate_search(bounds, scale, a.data.toolbar * 20.);
                 } else {

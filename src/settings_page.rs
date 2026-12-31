@@ -135,14 +135,14 @@ impl Renderer {
                         self.pref_card(248., 170., 576., height, panel);
                         for (j, (title, _, flag, value)) in rows.iter().enumerate() {
                             let y = 201. + 62. * j as f32;
-                            self.pill(252., y - 27., 568., 54., 9., shade(110 + j));
+                            self.pill(252., y - 27., 568., 54., 9., shade(116 + j));
                             self.tool_text(title, 269., y, 397., (14, true), fg)?;
                             if flag.is_some() {
                                 self.pref_toggle(
                                     760.,
                                     y,
                                     v.detail_switches[j].0,
-                                    v.down == 110 + j,
+                                    v.down == 116 + j,
                                 );
                             } else {
                                 self.label(
@@ -179,21 +179,25 @@ impl Renderer {
                                 x,
                                 119.,
                                 282.,
-                                42. * ((count + 1 - col) / 2) as f32,
+                                38. * ((count + 1 - col) / 2) as f32,
                                 panel,
                             );
                         }
                         for (n, id) in v.modules().enumerate() {
                             let x = 248. + 294. * (n % 2) as f32;
-                            let y = 140. + 42. * (n / 2) as f32;
+                            let y = 138. + 38. * (n / 2) as f32;
                             let (name, icon) = crate::options::name(id);
                             self.pill(x + 3., y - 18., 276., 36., 8., shade(88 + id));
                             self.mono_mark(icon, x + 23., y, fg);
                             self.tool_text(name, x + 43., y, 140., bold, fg)?;
-                            if id >= 17 || v.snap.order.contains(&id) || (12..16).contains(&id) {
-                                let (tag, c) = if id >= 17 {
+                            if (17..=20).contains(&id)
+                                || v.snap.order.contains(&if id >= 21 { id - 4 } else { id })
+                                || (12..16).contains(&id)
+                            {
+                                let (tag, c) = if (17..=20).contains(&id) {
                                     ("自动", 0x323237)
-                                } else if v.snap.order.contains(&id) {
+                                } else if v.snap.order.contains(&if id >= 21 { id - 4 } else { id })
+                                {
                                     ("顶栏", blue)
                                 } else {
                                     ("插件", 0x323237)
@@ -336,7 +340,7 @@ impl Renderer {
                     )?;
                     for (n, id) in v.choices().enumerate() {
                         let x = 248. + 294. * (n % 2) as f32;
-                        let y = 158. + 50. * (n / 2) as f32;
+                        let y = 158. + 45. * (n / 2) as f32;
                         let active = v.snap.order[slot] == id;
                         self.pref_card(
                             x,

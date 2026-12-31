@@ -360,6 +360,8 @@ impl Renderer {
             | Mode::Shelf
             | Mode::More
             | Mode::Find
+            | Mode::Everything
+            | Mode::Obsidian
             | Mode::Monitor
             | Mode::Interaction
             | Mode::Preferences => self.tools_page(m, d)?,
@@ -461,6 +463,9 @@ impl Renderer {
                 }
             }
             Mode::Panel => {
+                for sign in [-1., 1.] {
+                    self.line((l + 213. + sign * 3., 51.), (l + 213., 54.), 1.35, 0xa1a1a6);
+                }
                 if !f.shared_art {
                     self.wave(l + 205., 35., d, 1.);
                     self.song(l, d.track)?;
@@ -470,57 +475,85 @@ impl Renderer {
                 {
                     self.panel_header(f, d)?;
                 }
-                let pos = d.pos as u32;
-                let end = (d.duration as u32).max(pos);
-                self.label(
-                    &format!("{}:{:02}", pos / 60, pos % 60),
-                    l + 15.,
-                    LabelY::MidLeft(77.),
-                    28.,
-                    (10, true),
-                    0xa3a3a8,
-                )?;
-                self.label(
-                    &format!("-{}:{:02}", (end - pos) / 60, (end - pos) % 60),
-                    r - 15.,
-                    LabelY::MidRight(77.),
-                    33.,
-                    (10, true),
-                    0xa3a3a8,
-                )?;
-                let track_h = 8. + 10. * (1. - d.press.scale(Hit::Seek));
-                let top = 77. - track_h * 0.5;
-                let w = g.w - TRACK_INSET * 2.;
-                self.pill(l + TRACK_INSET, top, w, track_h, track_h * 0.5, 0x38383a);
-                let progress = d.progress();
-                if progress > 0. {
-                    let fill = (w * progress).max(6.);
-                    unsafe {
-                        self.dc.PushAxisAlignedClip(
-                            &rect(l + TRACK_INSET - 1., top - 1., fill + 1., track_h + 2.),
-                            D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
-                        );
-                        self.pill(l + TRACK_INSET, top, w, track_h, track_h * 0.5, 0xe5e5ea);
-                        self.dc.PopAxisAlignedClip();
+                if d.mix.open {
+                    for (i, name) in ["应用", "系统"].into_iter().enumerate() {
+                        let value = d.mix.values[i];
+                        let y = 78.
+                            + i as f32 * 31.
+                            + crate::motion::spring(
+                                6.,
+                                0.,
+                                0.,
+                                28.,
+                                0.8,
+                                (d.time - d.mix.start - 0.025 * i as f32).max(0.),
+                            )
+                            .0;
+                        let c = if value.is_some() { WHITE } else { 0x727277 };
+                        self.tool_text(name, l + 16., y, 29., (11, true), c)?;
+                        let h = if d.mix.drag == Some(i) { 12. } else { 8. };
+                        self.pill(l + 47., y - h / 2., 139., h, h / 2., 0x353539);
+                        let v = value.unwrap_or(0.);
+                        if v > 0. {
+                            self.pill(l + 47., y - h / 2., (139. * v).max(h), h, h / 2., WHITE);
+                        }
+                        let text =
+                            value.map_or_else(|| "—".into(), |f| format!("{:.0}%", f * 100.));
+                        self.label(&text, r - 14., LabelY::MidRight(y), 33., (10, true), c)?;
                     }
-                }
-                let controls = 108. + f.blur * 1.25;
-                self.transport(controls, d)?;
-                for sign in [-1., 1.] {
-                    let k = d
-                        .press
-                        .scale(if sign < 0. { Hit::Previous } else { Hit::Next });
-                    for offset in [-6., 6.] {
-                        self.triangle(
-                            CX + sign * (62. + offset * k),
-                            controls,
-                            sign * 1.36 * k,
-                            if d.controls[if sign < 0. { 0 } else { 2 }] {
-                                WHITE
-                            } else {
-                                0x56565e
-                            },
-                        )?;
+                } else {
+                    let pos = d.pos as u32;
+                    let end = (d.duration as u32).max(pos);
+                    self.label(
+                        &format!("{}:{:02}", pos / 60, pos % 60),
+                        l + 15.,
+                        LabelY::MidLeft(77.),
+                        28.,
+                        (10, true),
+                        0xa3a3a8,
+                    )?;
+                    self.label(
+                        &format!("-{}:{:02}", (end - pos) / 60, (end - pos) % 60),
+                        r - 15.,
+                        LabelY::MidRight(77.),
+                        33.,
+                        (10, true),
+                        0xa3a3a8,
+                    )?;
+                    let track_h = 8. + 10. * (1. - d.press.scale(Hit::Seek));
+                    let top = 77. - track_h * 0.5;
+                    let w = g.w - TRACK_INSET * 2.;
+                    self.pill(l + TRACK_INSET, top, w, track_h, track_h * 0.5, 0x38383a);
+                    let progress = d.progress();
+                    if progress > 0. {
+                        let fill = (w * progress).max(6.);
+                        unsafe {
+                            self.dc.PushAxisAlignedClip(
+                                &rect(l + TRACK_INSET - 1., top - 1., fill + 1., track_h + 2.),
+                                D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+                            );
+                            self.pill(l + TRACK_INSET, top, w, track_h, track_h * 0.5, 0xe5e5ea);
+                            self.dc.PopAxisAlignedClip();
+                        }
+                    }
+                    let controls = 108. + f.blur * 1.25;
+                    self.transport(controls, d)?;
+                    for sign in [-1., 1.] {
+                        let k = d
+                            .press
+                            .scale(if sign < 0. { Hit::Previous } else { Hit::Next });
+                        for offset in [-6., 6.] {
+                            self.triangle(
+                                CX + sign * (62. + offset * k),
+                                controls,
+                                sign * 1.36 * k,
+                                if d.controls[if sign < 0. { 0 } else { 2 }] {
+                                    WHITE
+                                } else {
+                                    0x56565e
+                                },
+                            )?;
+                        }
                     }
                 }
             }

@@ -3,7 +3,11 @@ use windows::{Graphics::Imaging::*, Media::Control::*, Win32::System::WinRT::*, 
 type Manager = GlobalSystemMediaTransportControlsSessionManager;
 type Session = GlobalSystemMediaTransportControlsSession;
 type Properties = GlobalSystemMediaTransportControlsSessionMediaProperties;
+#[path = "music_menu.rs"]
+pub mod music_menu;
 pub enum Action {
+    Pin(String),
+    Mixer(String, crate::player::Change),
     Focus,
     Toggle,
     Next,
@@ -12,6 +16,9 @@ pub enum Action {
 }
 #[derive(Default, Clone)]
 pub struct Media {
+    pub sources: Vec<String>,
+    pub pinned: String,
+    pub mixer: Option<crate::player::Mixer>,
     pub controls: [bool; 3],
     pub source: String,
     pub title: String,
@@ -109,10 +116,12 @@ fn read(s: &Session, prev: &Media, retries: &mut u8) -> Result<Media> {
         duration: duration.max(0.),
         position: position.max(0.),
         pixels,
+        ..Default::default()
     })
 }
 fn control(s: &Session, act: Action) -> Result<bool> {
     match act {
+        Action::Pin(_) | Action::Mixer(..) => Ok(false),
         Action::Focus => {
             crate::player::focus(
                 &s.SourceAppUserModelId()?.to_string(),
@@ -146,6 +155,11 @@ pub fn spawn() -> (SyncSender<Action>, Receiver<Media>) {
         }
         let mut prev = Media::default();
         let mut retries = 0;
+        let pin_path = crate::placement::settings().join("music-source.txt");
+        let mut pinned = std::fs::read_to_string(&pin_path).unwrap_or_default();
+        let mut sessions = Vec::<(String, Session)>::new();
+        let mut scan = true;
+        let mut mixer = None;
         loop {
             let Ok(manager) = Manager::RequestAsync().and_then(|op| op.join()) else {
                 prev = Media::default();
@@ -157,15 +171,56 @@ pub fn spawn() -> (SyncSender<Action>, Receiver<Media>) {
             };
             let mut refresh = 0;
             for tick in 0..600 {
-                let current = manager.GetCurrentSession();
-                let mut m = current
+                let refresh_list = scan || tick % 10 == 0;
+                scan = false;
+                if refresh_list {
+                    sessions.clear();
+                    if let Ok(all) = manager.GetSessions() {
+                        for i in 0..all.Size().unwrap_or(0) {
+                            if let Ok(s) = all.GetAt(i)
+                                && let Ok(id) = s.SourceAppUserModelId()
+                                && !id.is_empty()
+                            {
+                                sessions.push((id.to_string(), s));
+                            }
+                        }
+                    }
+                }
+                let system = manager.GetCurrentSession().ok();
+                let system_id = system
                     .as_ref()
-                    .ok()
-                    .and_then(|s|{
-                    if refresh==0&&tick%2!=0 && !prev.title.is_empty() && let Ok(status)=s.GetPlaybackInfo().and_then(|i|i.PlaybackStatus()) && prev.playing==(status==GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing){return Some(prev.clone());}
-                    read(s,&prev,&mut retries).ok()
-                })
+                    .and_then(|s| s.SourceAppUserModelId().ok())
+                    .map(|id| id.to_string())
                     .unwrap_or_default();
+                let current = if pinned.is_empty() || pinned == system_id {
+                    system
+                } else {
+                    sessions
+                        .iter()
+                        .find(|(id, _)| *id == pinned)
+                        .map(|(_, s)| s.clone())
+                        .or(system)
+                };
+                let mut m = current.as_ref().and_then(|s|{
+                    if refresh==0 && tick%2!=0 && !prev.title.is_empty()
+                        && s.SourceAppUserModelId().is_ok_and(|id|id==prev.source.as_str())
+                        && let Ok(status)=s.GetPlaybackInfo().and_then(|i|i.PlaybackStatus())
+                        && prev.playing==(status==GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing){
+                        return Some(prev.clone());
+                    }
+                    read(s,&prev,&mut retries).ok()
+                }).unwrap_or_default();
+                if refresh_list || prev.source != m.source {
+                    mixer = crate::player::mix(&m.source, None).ok().flatten();
+                }
+                m.mixer = mixer;
+                m.pinned = pinned.clone();
+                m.sources = sessions.iter().map(|(id, _)| id.clone()).collect();
+                if !m.source.is_empty() {
+                    m.sources.push(m.source.clone());
+                }
+                m.sources.sort();
+                m.sources.dedup();
                 let pixels = m.pixels.take();
                 prev = m.clone();
                 m.pixels = pixels;
@@ -181,8 +236,24 @@ pub fn spawn() -> (SyncSender<Action>, Receiver<Media>) {
                 match rx.recv_timeout(Duration::from_millis(delay)) {
                     Ok(action) => {
                         refresh = 6;
-                        if let Ok(s) = current {
-                            let _ = control(&s, action);
+                        match action {
+                            Action::Pin(id) => {
+                                if std::fs::write(&pin_path, &id).is_ok() {
+                                    pinned = id;
+                                }
+                                scan = true;
+                            }
+                            Action::Mixer(id, change) => {
+                                if id == prev.source {
+                                    let _ = crate::player::mix(&id, Some(change));
+                                }
+                                scan = true;
+                            }
+                            act => {
+                                if let Some(s) = current {
+                                    let _ = control(&s, act);
+                                }
+                            }
                         }
                     }
                     Err(RecvTimeoutError::Disconnected) => return,

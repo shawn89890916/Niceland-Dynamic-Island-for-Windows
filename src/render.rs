@@ -108,6 +108,7 @@ pub struct Data {
     pub running: bool,
     pub lap: Option<f64>,
     pub volume: f32,
+    pub mix: crate::live::Mix,
     pub light: f32,
     pub time: f32,
 }
@@ -574,7 +575,7 @@ impl Renderer {
                 )?;
                 font.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)?;
                 font.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER)?;
-                if matches!(size, 11..=15) {
+                if matches!(size, 9..=15) {
                     let ellipsis = self.dw.CreateEllipsisTrimmingSign(&font)?;
                     font.SetTrimming(
                         &DWRITE_TRIMMING {

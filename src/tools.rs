@@ -8,14 +8,16 @@ use windows::Win32::{
     System::{Com::IDataObject, DataExchange::*, Ole::DROPEFFECT_COPY},
     UI::{Controls::Dialogs::*, Shell::*},
 };
-const GRID: [usize; 16] = [8, 9, 5, 6, 4, 10, 11, 16, 0, 1, 2, 3, 12, 13, 14, 15];
+const GRID: [usize; 18] = [
+    8, 9, 5, 6, 4, 10, 11, 16, 0, 1, 2, 3, 12, 13, 14, 15, 17, 18,
+];
 impl Tools {
     pub fn more_items(&self) -> impl Iterator<Item = usize> + '_ {
         GRID.into_iter()
             .filter(|&id| tabs::available(id, self.installed) && !(self.no_timer && id == 1))
     }
     pub fn height(&self) -> f32 {
-        38. + self.more_items().count().div_ceil(4) as f32 * 51.
+        38. + self.more_items().count().div_ceil(4) as f32 * 45.
     }
     pub fn layout(&self, mode: Mode) -> Geo {
         let mut g = mode.layout();
@@ -37,6 +39,7 @@ pub struct Tools {
     pub installed: [bool; 4],
     pub no_timer: bool,
     pub launch: Option<usize>,
+    pub library: crate::library::Panel,
     pub agent: crate::agents::Panel,
     pub prefs: crate::options::Options,
     pub window: Option<usize>,
@@ -45,7 +48,7 @@ pub struct Tools {
     pub enabled: bool,
     pub scroll: [usize; 2],
     pub hover: Option<usize>,
-    pub glow: [(f32, f32); 16],
+    pub glow: [(f32, f32); 18],
     pub graph: crate::monitor::Graph,
     pub show_load: bool,
     pub bubble: (f32, f32),
@@ -304,6 +307,10 @@ impl Tools {
         let (i, max) = match m {
             Shelf => (1, self.files.len().saturating_sub(4)),
             Clipboard => (0, self.clips.len().saturating_sub(3)),
+            Everything | Obsidian => {
+                self.library.step(down);
+                return true;
+            }
             More | Agents => return true,
             Preferences | Find | Monitor | Interaction => return true,
             _ => return false,
@@ -322,11 +329,12 @@ impl Tools {
         }
         let col = |n| ((x - 23.) / (254. / n as f32)) as usize;
         match m {
-            More if (33. ..237.).contains(&y) => {
+            Everything | Obsidian if (62. ..202.).contains(&y) => Some(((y - 62.) / 35.) as usize),
+            More if (33. ..258.).contains(&y) => {
                 let dx = x - 23.;
                 let dy = y - 33.;
-                (dx % 64.5 < 60. && dy % 51. < 46.)
-                    .then_some((dx / 64.5) as usize + 4 * (dy / 51.) as usize)
+                (dx % 64.5 < 60. && dy % 45. < 41.)
+                    .then_some((dx / 64.5) as usize + 4 * (dy / 45.) as usize)
             }
             Interaction | Preferences if (31. ..147.).contains(&y) => {
                 Some(((y - 31.) / 29.) as usize)
@@ -442,6 +450,8 @@ impl Tools {
                     return false;
                 }
             }
+            Everything | Obsidian if head && x < 48. => a.set(More),
+            Everything | Obsidian => t.library.click(x, y),
             Find if head && x < 69. => a.set(More),
             Find => return t.search.click(h, x, y, !p.desktop.no_cursor),
             Monitor if head && x < 70. => a.set(More),

@@ -53,7 +53,7 @@ fn session_process_keys() {
         "applemusic"
     );
 }
-fn process_key(app_id: &str) -> String {
+pub(crate) fn process_key(app_id: &str) -> String {
     let lower = app_id.to_lowercase();
     if let Some((_, name)) = KNOWN.iter().find(|(k, _)| lower.contains(k)) {
         return name.to_string();
@@ -130,6 +130,12 @@ fn process_name(hwnd: HWND) -> Option<String> {
         if pid == 0 {
             return None;
         }
+        image_name(pid)
+    }
+}
+
+fn image_name(pid: u32) -> Option<String> {
+    unsafe {
         let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
         let mut buf = [0u16; MAX_PATH as usize];
         let mut len = buf.len() as u32;
@@ -159,5 +165,72 @@ fn activate(hwnd: HWND) {
         if !SetForegroundWindow(hwnd).as_bool() {
             SwitchToThisWindow(hwnd, true);
         }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Mixer {
+    pub volume: f32,
+    pub muted: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum Change {
+    Volume(f32),
+    Mute(bool),
+}
+
+// Restrict all writes to matching audio sessions on the default multimedia device.
+// The audio engine can expose multiple streams for the same browser or player.
+pub fn mix(source: &str, change: Option<Change>) -> windows::core::Result<Option<Mixer>> {
+    use windows::{
+        Win32::{Media::Audio::*, System::Com::*},
+        core::Interface,
+    };
+    let key = process_key(source);
+    if key.is_empty() {
+        return Ok(None);
+    }
+    unsafe {
+        let devices: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
+        let manager: IAudioSessionManager2 = devices
+            .GetDefaultAudioEndpoint(eRender, eMultimedia)?
+            .Activate(CLSCTX_ALL, None)?;
+        let sessions = manager.GetSessionEnumerator()?;
+        let mut state = None;
+        for i in 0..sessions.GetCount()? {
+            let Ok(session) = sessions.GetSession(i) else {
+                continue;
+            };
+            let Ok(pid) = session
+                .cast::<IAudioSessionControl2>()
+                .and_then(|s| s.GetProcessId())
+            else {
+                continue;
+            };
+            if pid == 0 || image_name(pid).as_deref() != Some(key.as_str()) {
+                continue;
+            }
+            let Ok(app) = session.cast::<ISimpleAudioVolume>() else {
+                continue;
+            };
+            match change {
+                Some(Change::Volume(level)) => {
+                    app.SetMasterVolume(level.clamp(0., 1.), std::ptr::null())?;
+                    if level > 0. {
+                        app.SetMute(false, std::ptr::null())?;
+                    }
+                }
+                Some(Change::Mute(mute)) => app.SetMute(mute, std::ptr::null())?,
+                None => {}
+            }
+            if let (Ok(volume), Ok(muted)) = (app.GetMasterVolume(), app.GetMute()) {
+                state = Some(Mixer {
+                    volume,
+                    muted: muted.as_bool(),
+                });
+            }
+        }
+        Ok(state)
     }
 }

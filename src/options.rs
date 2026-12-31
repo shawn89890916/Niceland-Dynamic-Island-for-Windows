@@ -5,6 +5,8 @@ use serde::{Deserialize, Serialize};
 pub struct Options {
     pub agent_live: bool,
     pub agent_done: bool,
+    pub hide_paths: bool,
+    pub hide_dates: bool,
     pub wave: bool,
     pub auto_music: bool,
     pub spin: bool,
@@ -24,6 +26,8 @@ impl Default for Options {
         Self {
             agent_live: true,
             agent_done: false,
+            hide_paths: false,
+            hide_dates: false,
             wave: true,
             auto_music: false,
             spin: false,
@@ -89,6 +93,8 @@ impl Options {
             }
         };
         match k {
+            58 => next.hide_paths ^= true,
+            59 => next.hide_dates ^= true,
             50 => next.auto_music ^= true,
             51 => next.spin ^= true,
             52 => next.limit_water ^= true,
@@ -140,7 +146,10 @@ pub struct DailyState {
     pub pace: u32,
 }
 pub fn name(id: usize) -> (&'static str, usize) {
-    if id <= 16 {
+    if id >= 21 {
+        let (s, i, _) = crate::tabs::ITEMS[id - 4];
+        (s, i)
+    } else if id <= 16 {
         let (s, i, _) = crate::tabs::ITEMS[id];
         (s, i)
     } else {
@@ -227,6 +236,8 @@ pub fn rows(id: usize, s: &Snapshot) -> Vec<(&'static str, usize, Option<bool>, 
             choice("结束时间", 54, clock(o.water_hours[1])),
             choice("稍后提醒", 55, format!("{} 分钟", o.snooze)),
         ],
+        21 => vec![flag("隐藏文件路径", 58, o.hide_paths)],
+        22 => vec![flag("隐藏修改时间", 59, o.hide_dates)],
         19 | 20 => vec![flag(
             "精细滚轮调节 · 每次 2%",
             34 + id - 19,

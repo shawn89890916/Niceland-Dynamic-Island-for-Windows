@@ -223,12 +223,16 @@ impl Levels {
                     && let Some(v) = level
                     && old.is_some()
                     && old != level
+                    && !(a.data.mix.open && m == Mode::Volume)
                     && a.drag.is_none()
                 {
                     show(a, m, v);
                 }
             }
         }
+    }
+    pub fn current(&self) -> Option<f32> {
+        self.0[0].level
     }
     pub fn mute(&mut self) {
         let c = &mut self.0[0];
@@ -244,7 +248,9 @@ impl Levels {
             c.level = Some(v);
             let _ = c.tx.send((c.sequence, Some(v)));
         }
-        show(a, m, v);
+        if !a.data.mix.open || m != Mode::Volume {
+            show(a, m, v);
+        }
     }
 }
 fn show(a: &mut App, m: Mode, v: f32) {

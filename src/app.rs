@@ -85,6 +85,7 @@ impl App {
                 running: true,
                 lap: None,
                 volume: 0.4,
+                mix: Default::default(),
                 light: 0.9,
                 time: 0.,
             },
@@ -92,6 +93,8 @@ impl App {
     }
     pub fn set(&mut self, m: Mode) {
         if self.motion.target != m {
+            self.data.mix.open = false;
+            self.data.mix.drag = None;
             self.data.daily.popup = 0;
             self.data.tools.glow = Default::default();
             if matches!(self.motion.target, Idle | AgentLive | Music | Clock | Dual) {
@@ -299,6 +302,8 @@ impl App {
                     | More
                     | Agents
                     | Find
+                    | Everything
+                    | Obsidian
                     | Monitor
                     | Interaction
                     | Preferences
@@ -339,7 +344,7 @@ impl App {
                         .any(|&id| crate::tabs::ITEMS[id].2 == Some(self.motion.target))
                     && matches!(
                         self.motion.target,
-                        Preferences | Agenda | Interaction | Monitor | Find
+                        Preferences | Agenda | Interaction | Monitor | Find | Everything | Obsidian
                     );
             let goal = if active {
                 1.
@@ -360,7 +365,16 @@ impl App {
         }
         let page = matches!(
             self.motion.target,
-            Clipboard | Shelf | Find | Monitor | Interaction | Preferences | More | Agents
+            Clipboard
+                | Shelf
+                | Find
+                | Everything
+                | Obsidian
+                | Monitor
+                | Interaction
+                | Preferences
+                | More
+                | Agents
         );
         if page
             && (self.data.tools.animate(
@@ -386,6 +400,7 @@ impl App {
         // Use wall time for pointer intent even during quarter-speed playback.
         if self.collapse_on_leave
             && !self.data.tools.search.active()
+            && !self.data.tools.library.active()
             && !self.data.daily.inline
             && !(self.motion.target == Prompt && self.data.daily.rolling)
             && self.reel.is_none()
@@ -403,6 +418,8 @@ impl App {
                     | More
                     | Agents
                     | Find
+                    | Everything
+                    | Obsidian
                     | Monitor
                     | Interaction
                     | Preferences
@@ -586,6 +603,8 @@ impl App {
                 | More
                 | Agents
                 | Find
+                | Everything
+                | Obsidian
                 | Monitor
                 | Interaction
                 | Preferences

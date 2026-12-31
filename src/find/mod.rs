@@ -245,7 +245,7 @@ impl Search {
 
         while let Some(rx) = &self.input {
             match rx.try_recv() {
-                Ok(SearchEvent::Ready) => changed = true,
+                Ok(SearchEvent::Ready | SearchEvent::Enter) => changed = true,
                 Ok(SearchEvent::Text(query)) => {
                     self.session.pending_step = None;
                     self.session.query = query;

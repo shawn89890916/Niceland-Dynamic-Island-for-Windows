@@ -150,6 +150,14 @@ impl Live {
         }
     }
     pub fn command(&mut self, a: &mut App, g: &mut Renderer, id: i32) {
+        if id == 4604 {
+            self.toggle_mix(a);
+            return;
+        }
+        if (4600..=4799).contains(&id) {
+            self.music_action(id);
+            return;
+        }
         if self.enabled && matches!(id, 10 | 11) {
             self.levels
                 .request(a, if id == 10 { Volume } else { Light }, 0., None);
@@ -213,6 +221,16 @@ impl Live {
     }
     pub fn poll(&mut self, a: &mut App, g: &mut Renderer) {
         self.levels.poll(a, self.enabled);
+        if a.data.mix.open && a.data.mix.drag.is_none() {
+            let values = [
+                self.latest
+                    .mixer
+                    .map(|v| if v.muted { 0. } else { v.volume }),
+                self.levels.current(),
+            ];
+            a.dirty |= a.data.mix.values != values || a.data.time - a.data.mix.start < 0.4;
+            a.data.mix.values = values;
+        }
         while let Ok(state) = self.states.try_recv() {
             if state == self.watch {
                 continue;
@@ -256,6 +274,9 @@ impl Live {
             let seek = changed || m.position != self.latest.position || !m.playing;
             if seek {
                 self.position = m.position.min(m.duration);
+            }
+            if self.latest.source != m.source {
+                a.data.mix.drag = None;
             }
             self.latest = m;
             if !self.enabled {
@@ -384,6 +405,106 @@ impl Live {
         }
     }
 }
+#[derive(Default)]
+pub struct Mix {
+    pub open: bool,
+    pub drag: Option<usize>,
+    pub values: [Option<f32>; 2],
+    pub start: f32,
+}
+impl Live {
+    fn toggle_mix(&self, a: &mut App) {
+        a.set(Panel);
+        a.data.mix.open = !a.data.mix.open;
+        a.data.mix.start = a.data.time;
+        a.dirty = true;
+    }
+    pub fn mix_down(&mut self, a: &mut App, x: f32, y: f32) -> bool {
+        if !a.data.mix.open || a.motion.target != Panel {
+            return false;
+        }
+        let y = (y - TOP - a.data.toolbar * 20.) / PANEL_SCALE;
+        if !(63. ..127.).contains(&y) {
+            return false;
+        }
+        let i = usize::from(y >= 94.);
+        if a.data.mix.values[i].is_some() {
+            if x < CX - 74. * PANEL_SCALE {
+                if i == 0 {
+                    self.music_action(4603);
+                } else {
+                    self.levels.mute();
+                }
+            } else {
+                a.data.mix.drag = Some(i);
+                self.mix_move(a, x);
+            }
+        }
+        true
+    }
+    pub fn mix_move(&self, a: &mut App, x: f32) {
+        if let Some(i) = a.data.mix.drag {
+            a.data.mix.values[i] = Some((((x - CX) / PANEL_SCALE + 71.) / 139.).clamp(0., 1.));
+            a.dirty = true;
+        }
+    }
+    pub fn mix_up(&mut self, a: &mut App) {
+        if let Some(i) = a.data.mix.drag.take()
+            && let Some(v) = a.data.mix.values[i]
+        {
+            if i == 0 {
+                let _ = self.commands.try_send(Action::Mixer(
+                    self.latest.source.clone(),
+                    crate::player::Change::Volume(v),
+                ));
+            } else {
+                self.levels.request(a, Volume, 0., Some(v));
+            }
+        }
+    }
+    pub fn music_menu(
+        &self,
+        menu: windows::Win32::UI::WindowsAndMessaging::HMENU,
+    ) -> windows::core::Result<()> {
+        if self.enabled {
+            media::music_menu::append(menu, &self.latest)?;
+        }
+        Ok(())
+    }
+    fn music_action(&self, id: i32) {
+        if let Some(act) = media::music_menu::action(&self.latest, id) {
+            let _ = self.commands.try_send(act);
+        }
+    }
+    pub fn music_popup(
+        &self,
+        hwnd: windows::Win32::Foundation::HWND,
+        a: &mut App,
+        x: f32,
+        y: f32,
+    ) -> bool {
+        if !self.enabled
+            || a.motion.target != Panel
+            || (x - CX - 95. * PANEL_SCALE).abs() > 15. * PANEL_SCALE
+            || (y - TOP - 43. * PANEL_SCALE).abs() > 20. * PANEL_SCALE
+        {
+            return false;
+        }
+        if a.data.mix.open {
+            self.toggle_mix(a);
+            return true;
+        }
+        if let Ok(id) = media::music_menu::popup(hwnd, &self.latest) {
+            if id == 4604 {
+                self.toggle_mix(a);
+                return true;
+            }
+            self.music_action(id);
+        }
+        true
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

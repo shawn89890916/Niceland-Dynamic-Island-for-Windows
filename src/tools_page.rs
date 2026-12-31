@@ -63,8 +63,8 @@ impl Renderer {
                 for (i, id) in t.more_items().enumerate() {
                     let (label, icon, _) = crate::tabs::ITEMS[id];
                     let x = 23. + (i % 4) as f32 * 64.5;
-                    let y = 33. + (i / 4) as f32 * 51. - 1.4 * glow(i);
-                    self.pill(x, y, 60., 46., 12., shade(i, 22));
+                    let y = 33. + (i / 4) as f32 * 45. - 1.4 * glow(i);
+                    self.pill(x, y, 60., 41., 12., shade(i, 22));
                     self.symbol(icon, x + 30., y + 15., white);
                     self.tool_text(
                         label,
@@ -74,12 +74,165 @@ impl Renderer {
                             } else {
                                 label.chars().count() as f32 * 5.5
                             },
-                        y + 32.,
+                        y + 30.,
                         55.,
                         font,
                         0xd7d7db,
                     )?;
                 }
+            }
+            Mode::Everything | Mode::Obsidian => {
+                let p = &t.library;
+                let notes = m == Mode::Obsidian;
+                let accent = if notes { 0xbca5ff } else { 0xffb45a };
+                self.line((34., 12.), (29., 17.), 1.5, white);
+                self.line((29., 17.), (34., 22.), 1.5, white);
+                self.tool_text(
+                    if notes {
+                        if p.obs.vault.is_empty() {
+                            "知识库"
+                        } else {
+                            &p.obs.vault
+                        }
+                    } else {
+                        "Everything"
+                    },
+                    46.,
+                    17.,
+                    74.,
+                    (11, true),
+                    white,
+                )?;
+                if notes {
+                    for (id, x) in [(10, 195.), (3, 228.), (19, 262.)] {
+                        self.symbol(id, x, 17., accent);
+                    }
+                } else {
+                    self.tool_text("刷新", 238., 17., 37., font, accent)?;
+                }
+                self.pill(22., 27., 133., 32., 16., 0x141416);
+                self.symbol(14, 36., 43., dim);
+                if !p.active() {
+                    self.tool_text(
+                        if !p.query.is_empty() {
+                            &p.query
+                        } else if notes {
+                            "笔记或速记内容"
+                        } else {
+                            "搜索文件"
+                        },
+                        49.,
+                        43.,
+                        99.,
+                        font,
+                        dim,
+                    )?;
+                }
+                if notes {
+                    for (x, s) in [(160., "全文"), (221., "＋速记")] {
+                        self.pill(x, 29., 57., 28., 14., 0x211c2e);
+                        self.tool_text(
+                            s,
+                            x + if x < 200. { 17. } else { 11. },
+                            43.,
+                            44.,
+                            font,
+                            if p.query.trim().is_empty() {
+                                dim
+                            } else {
+                                accent
+                            },
+                        )?;
+                    }
+                } else {
+                    for (x, s, w) in [
+                        (159., crate::library::TYPES[p.filter], 39.),
+                        (201., crate::library::SORT[p.sort], 40.),
+                        (244., if p.asc { "↑" } else { "↓" }, 33.),
+                    ] {
+                        self.pill(x, 29., w, 28., 14., 0x261d14);
+                        self.tool_text(
+                            s,
+                            x + if w < 35. { 11. } else { 9. },
+                            43.,
+                            28.,
+                            font,
+                            accent,
+                        )?;
+                    }
+                }
+                let start = p.index.saturating_sub(3);
+                let elapsed = p.changed.map_or(1., |t| t.elapsed().as_secs_f32());
+                for (j, row) in p.rows().iter().enumerate().skip(start).take(4) {
+                    let n = (j - start) as f32;
+                    let y = 62.
+                        + 35. * n
+                        + lift
+                        + spring(4., 0., 0., 31., 0.82, (elapsed - n * 0.014).max(0.)).0;
+                    if j != p.index && glow(n as usize) > 0.01 {
+                        self.pill(22., y, 256., 34., 10., shade(n as usize, 0));
+                    }
+                    if j == p.index {
+                        self.pill(
+                            22.,
+                            y,
+                            256.,
+                            34.,
+                            10.,
+                            if notes { 0x241e33 } else { 0x2d2217 },
+                        );
+                    }
+                    self.tool_text(
+                        &row.title,
+                        31.,
+                        y + if !notes && t.prefs.hide_paths {
+                            17.
+                        } else {
+                            10.
+                        },
+                        if notes && !t.prefs.hide_dates {
+                            134.
+                        } else {
+                            207.
+                        },
+                        (11, true),
+                        white,
+                    )?;
+                    if notes && !t.prefs.hide_dates {
+                        self.tool_text(&row.time, 170., y + 10., 75., (9, false), dim)?;
+                    }
+                    if notes || !t.prefs.hide_paths {
+                        let folder = row
+                            .path
+                            .rsplit_once(['/', '\\'])
+                            .map_or("", |(folder, _)| folder);
+                        self.tool_text(
+                            if folder.is_empty() {
+                                "根目录"
+                            } else {
+                                folder
+                            },
+                            31.,
+                            y + 24.,
+                            207.,
+                            (9, false),
+                            dim,
+                        )?;
+                    }
+                    self.symbol(10, 260., y + 17., if j == p.index { accent } else { dim });
+                }
+                let status = if !notes {
+                    p.status.as_str()
+                } else if p.obs.busy {
+                    "正在读取…"
+                } else if !p.obs.status.is_empty() {
+                    &p.obs.status
+                } else if p.obs.notes.is_empty() {
+                    "未找到笔记"
+                } else {
+                    "最近修改"
+                };
+                self.tool_text(status, 33., 211., 230., (10, false), dim)?;
             }
             Mode::Find | Mode::Monitor => {
                 self.line((34., 12.), (29., 17.), 1.5, white);

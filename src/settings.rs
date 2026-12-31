@@ -158,7 +158,7 @@ impl Hub {
                 Cmd::Toggle(i) => {
                     let d = &mut p.desktop;
                     let ok = match i {
-                        20..=36 | 50..=57 => a.data.tools.prefs.change(i).is_ok(),
+                        20..=36 | 50..=59 => a.data.tools.prefs.change(i).is_ok(),
                         40..=47 => a.data.daily.change_module(i).is_ok(),
                         48 => {
                             feed.privacy();
@@ -298,7 +298,7 @@ pub struct View {
     pub detail_switches: [(f32, f32); 5],
     pub selected: (f32, f32),
     pub segment: (f32, f32),
-    pub rows: [(f32, f32); 17],
+    pub rows: [(f32, f32); 19],
     pub picker: Option<usize>,
     pub knobs: [(f32, f32); 3],
     grab: f32,
@@ -363,13 +363,13 @@ impl View {
     }
     pub fn modules(&self) -> impl Iterator<Item = usize> + '_ {
         [
-            0, 16, 1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 7, 17, 18, 19, 20, 12, 13, 14, 15,
+            0, 16, 1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 7, 17, 18, 19, 20, 12, 13, 14, 15, 21, 22,
         ]
         .into_iter()
         .filter(|&i| !(12..16).contains(&i) || self.installed[i - 12])
     }
     pub fn choices(&self) -> impl Iterator<Item = usize> + '_ {
-        (0..17).filter(|&i| {
+        (0..19).filter(|&i| {
             i != 7 && tabs::available(i, self.installed) && !(i == 1 && self.snap.no_timer)
         })
     }
@@ -397,26 +397,26 @@ impl View {
         match self.page {
             6 if self.detail.is_some() => {
                 if (110. ..151.).contains(&y) && x < 367. {
-                    return 81;
+                    return 85;
                 }
                 if (170. ..480.).contains(&y) {
                     let row = ((y - 170.) / 62.) as usize;
                     if row < options::rows(self.detail.unwrap_or_default(), &self.snap).len() {
-                        return 110 + row;
+                        return 116 + row;
                     }
                 }
                 63
             }
-            6 if (119. ..581.).contains(&y) => self
+            6 if (119. ..575.).contains(&y) => self
                 .modules()
-                .nth(((y - 119.) / 42.) as usize * 2 + usize::from(x >= 536.))
+                .nth(((y - 119.) / 38.) as usize * 2 + usize::from(x >= 536.))
                 .map_or(63, |id| 88 + id),
             2 if self.picker.is_some() => {
                 if (112. ..150.).contains(&y) && x < 345. {
                     return 51;
                 }
-                if (158. ..558.).contains(&y) {
-                    let n = ((y - 158.) / 50.) as usize * 2 + usize::from(x >= 536.);
+                if (158. ..563.).contains(&y) {
+                    let n = ((y - 158.) / 45.) as usize * 2 + usize::from(x >= 536.);
                     return self.choices().nth(n).map_or(63, |id| 64 + id);
                 }
                 63
@@ -508,19 +508,19 @@ impl View {
                 self.show(id);
                 return;
             }
-            81 => {
+            85 => {
                 self.show(6);
                 return;
             }
-            88..=108 => {
+            88..=110 => {
                 self.detail = Some(id - 88);
                 self.progress = 0.;
                 return;
             }
-            110..=114 => {
+            116..=120 => {
                 let Some(detail) = self.detail else { return };
                 let rows = options::rows(detail, &self.snap);
-                let Some(row) = rows.get(id - 110) else {
+                let Some(row) = rows.get(id - 116) else {
                     return;
                 };
                 Cmd::Toggle(row.1)
@@ -544,7 +544,7 @@ impl View {
             }
             52 => Cmd::Reset,
             53..=59 => Cmd::Toggle(id - 43),
-            64..=80 => {
+            64..=82 => {
                 let Some(slot) = self.picker else { return };
                 let item = id - 64;
                 if !self.snap.order.contains(&item) {
@@ -754,10 +754,10 @@ fn window(
                                 .as_bool()
                             {
                                 let row = v.hit(point.x as f32 / scale, point.y as f32 / scale);
-                                if (112..=113).contains(&row) {
+                                if (118..=119).contains(&row) {
                                     let delta = (msg.wParam.0 >> 16) as i16;
                                     let key = if delta > 0 { 56 } else { 53 };
-                                    let _ = cmd.send(Cmd::Toggle(key + row - 112));
+                                    let _ = cmd.send(Cmd::Toggle(key + row - 118));
                                     active = Instant::now();
                                 }
                             }
@@ -919,7 +919,19 @@ mod tests {
                 assert_eq!(a.data.tools.launch.take(), Some(i));
             }
             assert!(a.data.tools.wheel(Mode::More, false));
-            assert_eq!(a.data.tools.more_items().count(), 16);
+            assert_eq!(a.data.tools.more_items().count(), 18);
+            for mode in [Mode::Everything, Mode::Obsidian] {
+                let lib = &mut a.data.tools.library;
+                lib.poll_fixture(mode);
+                g.render(Motion::new(mode).frame(1.), &a.data)?;
+                std::fs::write(format!("target/{mode:?}.bgra"), g.capture()?)?;
+            }
+            a.data.mix.open = true;
+            a.data.mix.values = [Some(0.45), Some(0.72)];
+            a.data.mix.start = -1.;
+            g.render(Motion::new(Mode::Panel).frame(1.), &a.data)?;
+            std::fs::write("target/mixer.bgra", g.capture()?)?;
+            a.data.mix.open = false;
             a.data.card = notices::Card::sample(false);
             g.render(Motion::new(Mode::Notice).frame(1.), &a.data)?;
             std::fs::write("target/notice37.bgra", g.capture()?)?;
@@ -983,9 +995,9 @@ mod tests {
         let (tx, rx) = mpsc::channel();
         let (done, _) = mpsc::channel();
         let modules = v.modules().collect::<Vec<_>>();
-        assert_eq!(modules.len(), 21);
+        assert_eq!(modules.len(), 23);
         for (n, id) in modules.into_iter().enumerate() {
-            let hit = v.hit(300. + 294. * (n % 2) as f32, 140. + 42. * (n / 2) as f32);
+            let hit = v.hit(300. + 294. * (n % 2) as f32, 138. + 38. * (n / 2) as f32);
             v.click(hit, &tx, &done);
             assert_eq!(v.detail, Some(id));
             for (j, row) in options::rows(id, &v.snap).iter().enumerate() {
